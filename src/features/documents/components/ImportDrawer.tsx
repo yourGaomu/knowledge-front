@@ -126,6 +126,7 @@ export function ImportDrawer({
   const [metaForm] = Form.useForm();
   const [textForm] = Form.useForm();
   const [urlForm] = Form.useForm();
+  const textImport = useRef<{ signature: string; key: string } | null>(null);
   const urlImport = useRef<{ signature: string; key: string } | null>(null);
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const batchCreation = useRef<{ signature: string; key: string } | null>(null);
@@ -351,12 +352,15 @@ export function ImportDrawer({
     setTextSubmitting(true);
     try {
       const meta = serializeMeta(metaForm.getFieldsValue());
-      const res = await api.documentsApi.importText(
-        spaceId,
-        kbId,
-        { ...vals, meta },
-        newUploadId(),
-      );
+      // 1. 同一个库、标题、格式、正文及标签在超时重试时复用幂等键。
+      const body = { ...vals, meta };
+      const signature = JSON.stringify([spaceId, kbId, body]);
+      if (textImport.current?.signature !== signature) {
+        textImport.current = { signature, key: newUploadId() };
+      }
+      const res = await api.documentsApi.importText(spaceId, kbId, body, textImport.current.key);
+      textImport.current = null;
+      // 2. 服务端受理成功后刷新文档列表并跳转到解析时间线。
       message.success('已提交文本入库');
       textForm.resetFields();
       void queryClient.invalidateQueries({

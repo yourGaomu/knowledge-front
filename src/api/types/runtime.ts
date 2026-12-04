@@ -1,5 +1,7 @@
 /** 平台管理员可查看的脱敏实例运行配置。 */
 export interface RuntimeConfig {
+  /** 是否加载了用于模型凭证信封加密的 KEK 密钥环；不表示 BYOK API 已启用。 */
+  credential_encryption_configured: boolean;
   /** 文件上传和断点续传限制。 */
   upload: {
     /** 正式分片上传允许的单文件字节上限。 */

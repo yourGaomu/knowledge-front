@@ -142,6 +142,9 @@ export default function AdminRuntimeConfigPage() {
 
         <Card title="检索、存储与队列">
           <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
+            <Descriptions.Item label="模型凭证加密密钥环（BYOK 接口未开放）">
+              {enabledTag(config.credential_encryption_configured)}
+            </Descriptions.Item>
             <Descriptions.Item label="BM25 检索">
               {enabledTag(config.search.bm25_enabled)}
             </Descriptions.Item>

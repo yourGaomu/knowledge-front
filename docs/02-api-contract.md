@@ -178,7 +178,7 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 
 ### 3.5 文档、版本、切片、预览
 
-> 已接通的 `real` 链路：单文件初版上传（`meta` 仅 `title`、`tags`）、同文档上传新版、同原件重解析、批量任务、紧急撤下及受控恢复、列表、文档详情、版本及尝试查询、失败或权限取消后的解析重试、切片详情、单切片修订/停用/恢复、历史与邻接、IR 与附件下载。IR `from` 取上页返回的 `next_from`，切片 `cursor` 是上一页最后序号。`completed` 仅表示解析切片完成。删除和 PDF 派生图片尚未接通。
+> 已接通的 `real` 链路：单文件初版上传（`meta` 仅 `title`、`tags`）、Markdown/纯文本导入（最多 200,000 个 Unicode 字符；`meta` 仅标题和标签）、同文档上传新版、同原件重解析、批量任务、紧急撤下及受控恢复、列表、文档详情、版本及尝试查询、失败或权限取消后的解析重试、切片详情、单切片修订/停用/恢复、历史与邻接、IR 与附件下载。文本导入和 URL 导入均可使用 `Idempotency-Key`；前端对相同文本内容在网络失败后复用操作键。IR `from` 取上页返回的 `next_from`，切片 `cursor` 是上一页最后序号。`completed` 仅表示解析切片完成。删除和 PDF 派生图片尚未接通。
 
 > `real` 版本发布仅对已配置 OpenSearch 且启用 BM25、关闭向量的活动库执行。`latest_version` 是最新提交版本；`current_version` 是最后一次成功发布的版本，新版未发布时不变。旧版区间关闭、新版刷新并提交发布序号后，新版成为 `published` 并返回 `published_at`，旧版归为 `superseded`。撤下保留 `current_version` 指向最后生效版本供追溯，其 `publish_state` 变为 `withdrawn`，`searchable=false`。列表支持 `publish_state`、`withdrawn=true` 筛选；库与空间的已发布计数排除撤下文档。`searchable` 不是依赖健康探针。`hybrid` 开发契约不变。
 
