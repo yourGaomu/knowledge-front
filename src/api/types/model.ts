@@ -19,7 +19,7 @@ export interface ModelEndpoint {
   version: number;
   status: 'active' | 'disabled';
   allowed_spaces: { mode: 'all' | 'selected'; space_ids: ID[] };
-  shared_credential: { id: ID; masked_key: string } | null;
+  internal_cidrs: string[];
   created_at: ISODateTime;
   updated_at: ISODateTime;
 }
@@ -32,7 +32,7 @@ export interface ModelEndpointInput {
   capabilities: ModelCapability[];
   status: 'active' | 'disabled';
   allowed_spaces: ModelEndpoint['allowed_spaces'];
-  shared_api_key?: string;
+  internal_cidrs: string[];
 }
 
 export interface SpaceEndpointView {

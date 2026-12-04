@@ -1,5 +1,4 @@
 import {
-  CheckCircleOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -55,10 +54,10 @@ interface EndpointFormValues {
   category: 'external' | 'internal';
   base_url: string;
   capabilities: ModelCapability[];
+  internalCidrsText: string;
   status: 'active' | 'disabled';
   spacesMode: 'all' | 'selected';
   spaceIds: string[];
-  shared_api_key?: string;
 }
 
 export default function AdminEndpointsPage() {
@@ -69,6 +68,7 @@ export default function AdminEndpointsPage() {
   const [editing, setEditing] = useState<ModelEndpoint | null>(null);
   const [form] = Form.useForm<EndpointFormValues>();
   const baseUrlWatch = Form.useWatch('base_url', form);
+  const categoryWatch = Form.useWatch('category', form) ?? 'internal';
   const spacesModeWatch = Form.useWatch('spacesMode', form) ?? 'all';
 
   const endpointsQuery = useQuery({
@@ -78,7 +78,17 @@ export default function AdminEndpointsPage() {
 
   const spacesQuery = useQuery({
     queryKey: qk.admin.spaces({ page_size: 100 }),
-    queryFn: () => api.adminApi.listSpaces({ page_size: 100 }),
+    queryFn: async () => {
+      // 1. 游标分页拉取完整空间目录，避免端点范围漏掉第 100 条之后的活动空间。
+      const items = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.adminApi.listSpaces({ page_size: 100, cursor });
+        items.push(...page.items.filter((space) => space.status === 'active'));
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return { items, next_cursor: null };
+    },
     enabled: drawerOpen,
   });
 
@@ -108,20 +118,6 @@ export default function AdminEndpointsPage() {
     },
   });
 
-  const testMutation = useMutation({
-    mutationFn: (id: string) => api.adminApi.testEndpoint(id),
-    onSuccess: (res) => {
-      if (res.ok) {
-        message.success(`端点合成测试通过${res.latency_ms ? `（${res.latency_ms} ms）` : ''}`);
-      } else {
-        message.error(`测试失败：${res.message}`);
-      }
-    },
-    onError: (err) => {
-      message.error(err instanceof Error ? err.message : '测试请求失败');
-    },
-  });
-
   const openCreate = () => {
     setEditing(null);
     form.setFieldsValue({
@@ -130,10 +126,10 @@ export default function AdminEndpointsPage() {
       category: 'internal',
       base_url: '',
       capabilities: ['embedding'],
+      internalCidrsText: '',
       status: 'active',
       spacesMode: 'all',
       spaceIds: [],
-      shared_api_key: '',
     });
     setDrawerOpen(true);
   };
@@ -146,10 +142,10 @@ export default function AdminEndpointsPage() {
       category: ep.category,
       base_url: ep.base_url,
       capabilities: ep.capabilities,
+      internalCidrsText: ep.internal_cidrs.join('\n'),
       status: ep.status,
       spacesMode: ep.allowed_spaces.mode,
       spaceIds: ep.allowed_spaces.space_ids,
-      shared_api_key: '',
     });
     setDrawerOpen(true);
   };
@@ -167,7 +163,13 @@ export default function AdminEndpointsPage() {
         mode: v.spacesMode,
         space_ids: v.spacesMode === 'all' ? [] : v.spaceIds,
       },
-      ...(v.shared_api_key?.trim() ? { shared_api_key: v.shared_api_key.trim() } : {}),
+      internal_cidrs:
+        v.category === 'internal'
+          ? v.internalCidrsText
+              .split(/[\r\n,]+/)
+              .map((cidr) => cidr.trim())
+              .filter(Boolean)
+          : [],
     };
 
     if (editing) {
@@ -217,11 +219,18 @@ export default function AdminEndpointsPage() {
       ),
     },
     {
-      title: '共享凭据',
-      dataIndex: 'shared_credential',
-      width: 150,
-      render: (sc: ModelEndpoint['shared_credential']) =>
-        sc ? <Typography.Text code>{sc.masked_key}</Typography.Text> : <Tag>未配置</Tag>,
+      title: '空间范围',
+      dataIndex: 'allowed_spaces',
+      width: 160,
+      render: (scope: ModelEndpoint['allowed_spaces']) =>
+        scope.mode === 'all' ? <Tag color="blue">全部活动空间</Tag> : <Tag>指定 {scope.space_ids.length} 个空间</Tag>,
+    },
+    {
+      title: '内网 CIDR',
+      dataIndex: 'internal_cidrs',
+      width: 180,
+      render: (cidrs: string[]) =>
+        cidrs.length > 0 ? <Typography.Text code>{cidrs.join(', ')}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
       title: '版本 / 状态',
@@ -239,18 +248,9 @@ export default function AdminEndpointsPage() {
     {
       title: '操作',
       key: 'actions',
-      width: 165,
+      width: 90,
       render: (_, r) => (
         <Space size={4}>
-          <Button
-            type="link"
-            size="small"
-            icon={<CheckCircleOutlined />}
-            loading={testMutation.isPending}
-            onClick={() => testMutation.mutate(r.id)}
-          >
-            测试
-          </Button>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
             编辑
           </Button>
@@ -281,6 +281,13 @@ export default function AdminEndpointsPage() {
       />
 
       <Card>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title="当前管理已接通端点白名单；模型连通性测试与平台共享凭证尚未开放。"
+          description="端点登记不会自动启用模型调用。当前仅支持空间配置自己的凭证；请勿在此页面提交 API Key。"
+        />
         {endpointsQuery.isError ? (
           <ErrorState
             error={endpointsQuery.error}
@@ -338,12 +345,41 @@ export default function AdminEndpointsPage() {
             </Radio.Group>
           </Form.Item>
 
+          {categoryWatch === 'internal' && (
+            <Form.Item
+              name="internalCidrsText"
+              label="允许访问的企业私有 CIDR"
+              extra="每行填写一个私有网段；最多 32 项。服务端拒绝公网、回环和超出私有地址范围的网段。"
+              rules={[
+                {
+                  validator: (_, value: string | undefined) => {
+                    const entries = (value ?? '')
+                      .split(/[\r\n,]+/)
+                      .map((cidr) => cidr.trim())
+                      .filter(Boolean);
+                    return entries.length > 0
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('内网端点至少需要一个 CIDR 白名单'));
+                  },
+                },
+              ]}
+            >
+              <Input.TextArea rows={3} placeholder={'10.20.0.0/16\nfd00:1234::/48'} />
+            </Form.Item>
+          )}
+
           <Form.Item
             name="base_url"
             label="Base URL"
             rules={[
-              { required: true, message: '请输入合法的 http/https Base URL' },
+              { required: true, message: '请输入 HTTPS Base URL' },
               { type: 'url', message: '请输入合法 URL' },
+              {
+                validator: (_, value: string | undefined) =>
+                  !value || value.trim().toLowerCase().startsWith('https://')
+                    ? Promise.resolve()
+                    : Promise.reject(new Error('模型端点仅允许使用 HTTPS')),
+              },
             ]}
           >
             <Input placeholder="https://api.example.com/v1" />
@@ -398,13 +434,6 @@ export default function AdminEndpointsPage() {
             </Form.Item>
           )}
 
-          <Form.Item
-            name="shared_api_key"
-            label={editing ? '更新平台共享 API Key（留空则保持不变）' : '平台共享 API Key（可选）'}
-            extra="配置共享密钥后，空间无需自备 BYOK 凭据即可选用该端点（界面永久脱敏）。"
-          >
-            <Input.Password placeholder="可选，保存后脱敏展示" autoComplete="new-password" />
-          </Form.Item>
         </Form>
       </Drawer>
     </div>

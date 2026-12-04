@@ -326,7 +326,8 @@ FF `search`。下面是当前 `real` 已实现范围；多通道、Rerank 和过
 | GET | `/api/v1/admin/model-endpoints` | – | `ModelEndpoint[]` |
 | POST | `/api/v1/admin/model-endpoints` | `ModelEndpointInput` | `201 ModelEndpoint` |
 | PATCH | `/api/v1/admin/model-endpoints/{id}` | `Partial<ModelEndpointInput>`（改 `base_url` → 生成新 version） | `ModelEndpoint` |
-| POST | `/api/v1/admin/model-endpoints/{id}/test` | `{ credential_id? }` | `CredentialVerifyResult` |
+
+> 当前后端仅接通端点白名单列表、登记和修改。平台共享凭证与端点连通性测试尚未接通，不提供对应接口；空间模型凭证/BYOK 也必须以服务端实际接口为准，不能因前端页面存在而视为已上线。
 | GET | `/api/v1/admin/health` | – | `HealthReport` |
 | GET | `/api/v1/admin/runtime-config` | – | `RuntimeConfig`（仅返回限额、开关和资源摘要，不返回任何凭证） |
 | GET | `/api/v1/admin/parser` | – | `ParserSettings`（只返回当前模式、配置版本和脱敏可用状态） |
@@ -811,14 +812,14 @@ export interface ModelEndpoint {
   version: number;
   status: 'active' | 'disabled';
   allowed_spaces: { mode: 'all' | 'selected'; space_ids: ID[] };
-  shared_credential: { id: ID; masked_key: string } | null;
+  internal_cidrs: string[];
   created_at: ISODateTime; updated_at: ISODateTime;
 }
 export interface ModelEndpointInput {
   name: string; adapter: EndpointAdapter; base_url: string; category: 'external' | 'internal';
   capabilities: ModelCapability[]; status: 'active' | 'disabled';
   allowed_spaces: ModelEndpoint['allowed_spaces'];
-  shared_api_key?: string;   // 可选：平台共享凭证，仅写
+  internal_cidrs: string[];  // internal 必填私有网段；external 必须为空数组
 }
 export interface SpaceEndpointView {
   id: ID; name: string; adapter: EndpointAdapter; host: string; category: 'external' | 'internal';

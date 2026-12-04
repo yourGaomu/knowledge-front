@@ -3,7 +3,6 @@ import { API_PREFIX, seg } from '../paths';
 import type {
   AdminSpace,
   AdminUser,
-  CredentialVerifyResult,
   CursorParams,
   HealthReport,
   InvitationCreateResult,
@@ -67,12 +66,6 @@ export const adminApi = {
     http.patch<ModelEndpoint>(`${API_PREFIX}/admin/model-endpoints/${seg(id)}`, {
       body,
     }),
-
-  testEndpoint: (id: string, credentialId?: string) =>
-    http.post<CredentialVerifyResult>(
-      `${API_PREFIX}/admin/model-endpoints/${seg(id)}/test`,
-      { body: credentialId ? { credential_id: credentialId } : {} },
-    ),
 
   health: () => http.get<HealthReport>(`${API_PREFIX}/admin/health`),
 

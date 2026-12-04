@@ -531,11 +531,12 @@ Owner/Admin 可切换到知识库管理视图配置可见性、成员访问名�
 
 #### P-24 平台模型端点管理
 - **路由**：`/admin/endpoints`。
-- **列表**：端点名称、Adapter、Base URL（完整展示，方便核对网段）、Host、归属（`internal` 企业内网 / `external` 外部）、**版本号 `v{version}`**、能力 Tags、允许空间范围（全部/指定）、共享凭证脱敏标识、状态。
+- **列表**：端点名称、Adapter、Base URL、Host、归属（`internal` 企业内网 / `external` 外部）、**版本号 `v{version}`**、能力 Tags、允许空间范围、内网 CIDR、状态。
 - **新增 / 编辑抽屉（宽 620px）**：
-  - 字段：`name`、`adapter`（`openai_embeddings` / `openai_chat` / `openai_multimodal_chat` / `cohere_rerank` / `bailian_rerank`）、`category`（外部 / 企业内网，附说明“外网禁止私网/回环/metadata 地址，内网仅允许登记网段且服务端固定解析 IP 建连”）、`base_url`、`capabilities` 多选、`allowed_spaces`（全部空间 / 选定空间列表）、可选 `shared_api_key`（`Input.Password`，编辑时留空表示不修改）、`status`；
+  - 字段：`name`、`adapter`（`openai_embeddings` / `openai_chat` / `openai_multimodal_chat` / `cohere_rerank` / `bailian_rerank`）、`category`（外部 / 企业内网）、`base_url`（仅 HTTPS）、`capabilities` 多选、`allowed_spaces`（全部空间 / 选定活动空间）、`internal_cidrs`（内网必填私有网段，最多 32 项；外部端点必须为空）、`status`；
   - **Base URL 变更提示**：编辑时若修改了 `base_url`，表单显示黄色提示“修改 Base URL 将生成新的端点版本号；已绑定旧版本端点的知识库需由空间管理员主动确认更新绑定”。
-- **操作**：连接测试（`POST .../test`，使用合成样例）、启用/停用。
+- **能力边界**：当前页面只维护端点白名单；不支持平台共享 API Key、连通性测试或模型调用。页面必须显式展示此限制，不得提供会返回 404 的测试按钮或会返回 501 的密钥输入框。
+- **操作**：登记、编辑、启用/停用。
 
 #### P-25 系统健康
 - **路由**：`/admin/health`。
