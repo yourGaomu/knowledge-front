@@ -12,7 +12,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Col, List, Progress, Row, Skeleton, Space, Tag, Typography } from 'antd';
 import { Link } from 'react-router';
-import { api, apiMode, qk } from '@/api';
+import { api, qk } from '@/api';
 import { EmptyState, ErrorState, StatusTag, TimeText } from '@/components';
 import { MetricCard } from '@/components/dashboard/MetricCard';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -24,7 +24,6 @@ export default function SpaceOverviewPage() {
   const { spaceId, membership } = useCurrentSpace();
   const can = usePermission();
   const { data: caps } = useCapabilities();
-  const isReal = apiMode === 'real';
 
   const overviewQuery = useQuery({
     queryKey: qk.spaceOverview(spaceId),
@@ -40,10 +39,9 @@ export default function SpaceOverviewPage() {
   }
 
   const data = overviewQuery.data!;
-  const showGovernanceRow =
-    !isReal || Boolean(caps?.features.byok || caps?.features.mcp_tokens);
+  const showGovernanceRow = Boolean(caps?.features.byok || caps?.features.mcp_tokens);
   const showRecentRow =
-    !isReal || data.recent_failures.length > 0 || data.recent_batches.length > 0;
+    data.recent_failures.length > 0 || data.recent_batches.length > 0;
 
   return (
     <Space direction="vertical" size={20} style={{ width: '100%' }}>

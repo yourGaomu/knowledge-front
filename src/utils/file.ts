@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
 import type { Capabilities } from '@/api/types';
 import { formatBytes } from './format';
 
@@ -56,7 +58,8 @@ export async function sha256Hex(input: Blob | ArrayBuffer | Uint8Array): Promise
   } else {
     buffer = await input.arrayBuffer();
   }
-  const digest = await crypto.subtle.digest('SHA-256', buffer);
-  const bytes = new Uint8Array(digest);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = globalThis.crypto?.subtle
+    ? new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))
+    : sha256(new Uint8Array(buffer));
+  return bytesToHex(digest);
 }

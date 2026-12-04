@@ -40,12 +40,20 @@ export interface McpToolDef {
 export interface Capabilities {
   upload: {
     max_file_bytes: number;
+    resumable?: boolean; // 实例是否提供并行分片及断点续传。
+    part_bytes?: number; // 上传分片的固定字节数。
+    parallel_parts?: number; // 单文件可同时发送的分片数。
     allowed_extensions: string[];
     max_files_per_batch: number;
     max_concurrent_uploads: number;
   };
   text_import: { max_chars: number };
-  url_import: { enabled: boolean; max_bytes: number };
+  url_import: {
+    enabled: boolean; // 正式服务是否已开放 URL 导入。
+    max_bytes: number; // 文件直链响应体字节上限。
+    max_html_bytes?: number; // 静态网页响应体字节上限。
+    max_url_length?: number; // 提交地址的 UTF-8 字节数上限。
+  };
   metadata: {
     max_fields_per_kb: number;
     max_attrs_per_doc: number;

@@ -2,7 +2,6 @@ import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
-import { apiMode } from '@/api';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { useSessionStore } from '@/stores/session';
 import './AuthLayout.css';
@@ -116,10 +115,6 @@ export function AuthLayout({ redirectAuthenticated = false }: { redirectAuthenti
             <ArrowLeftOutlined />
             <span>返回产品官网</span>
           </Link>
-
-          {apiMode !== 'real' && (
-            <span className="mk-inv-tag">MODE: {apiMode.toUpperCase()}</span>
-          )}
         </div>
 
         <div className="mk-auth-main">

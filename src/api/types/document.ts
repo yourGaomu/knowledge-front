@@ -89,6 +89,8 @@ export interface Attempt {
   number: number;
   status: ProcessingStatus;
   trigger: 'upload' | 'retry' | 'restore' | 'reparse' | 'new_version' | 'batch' | 'reindex';
+  parser_strategy?: 'grpc_v1' | 'opensandbox_v1';
+  parser_config_version?: number;
   queue: 'light' | 'heavy';
   triggered_by: UserRef | null;
   started_at?: ISODateTime | null;

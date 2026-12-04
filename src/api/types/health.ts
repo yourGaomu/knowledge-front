@@ -34,3 +34,17 @@ export interface HealthReport {
     mcp_calls_1h?: number;
   };
 }
+
+export interface ParserMode {
+  id: 'grpc_v1' | 'opensandbox_v1';
+  display_name: string;
+  available: boolean;
+  status: 'ready' | 'unconfigured';
+}
+
+export interface ParserSettings {
+  active_mode: ParserMode['id'];
+  settings_version: number;
+  updated_at: ISODateTime;
+  available_modes: ParserMode[];
+}

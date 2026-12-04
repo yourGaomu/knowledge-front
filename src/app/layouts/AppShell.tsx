@@ -6,13 +6,10 @@ import {
   DashboardOutlined,
   DatabaseOutlined,
   GlobalOutlined,
-  HeartOutlined,
-  KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   QuestionCircleOutlined,
-  ReloadOutlined,
   SearchOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -20,7 +17,6 @@ import {
 } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  App as AntdApp,
   Avatar,
   Breadcrumb,
   Button,
@@ -37,11 +33,10 @@ import {
 import type { MenuProps } from 'antd';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { api, apiMode } from '@/api';
+import { api } from '@/api';
 import type { Permission } from '@/api/types';
 import { broadcastSessionLogout } from '@/app/providers';
 import { BrandMark } from '@/components/brand/BrandMark';
-import { HybridModeBanner } from '@/components/layout/HybridModeBanner';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { useCurrentSpace } from '@/hooks/useCurrentSpace';
 import { t } from '@/locales/zh-CN';
@@ -72,9 +67,7 @@ const SEGMENT_LABELS: Record<string, string> = {
 const ADMIN_ROUTE_LABELS: Record<string, string> = {
   '/admin/spaces': t.nav.adminSpaces,
   '/admin/users': t.nav.adminUsers,
-  '/admin/endpoints': t.nav.adminEndpoints,
-  '/admin/health': t.nav.adminHealth,
-  '/admin/audit': t.nav.adminAudit,
+  '/admin/runtime-config': t.nav.adminRuntimeConfig,
 };
 
 function readLastSpaceId(): string | null {
@@ -89,7 +82,6 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { message } = AntdApp.useApp();
 
   const user = useSessionStore((s) => s.user);
   const memberships = useSessionStore((s) => s.memberships);
@@ -195,42 +187,26 @@ export function AppShell() {
     if (user?.platform_role === 'platform_admin') {
       const adminChildren: MenuItem[] = [
         { key: '/admin/spaces', icon: <CloudServerOutlined />, label: t.nav.adminSpaces },
+        { key: '/admin/users', icon: <TeamOutlined />, label: t.nav.adminUsers },
+        { key: '/admin/runtime-config', icon: <SettingOutlined />, label: t.nav.adminRuntimeConfig },
       ];
-      if (apiMode !== 'real') {
-        adminChildren.push(
-          { key: '/admin/users', icon: <TeamOutlined />, label: t.nav.adminUsers },
-          { key: '/admin/endpoints', icon: <ApiOutlined />, label: t.nav.adminEndpoints },
-          { key: '/admin/health', icon: <HeartOutlined />, label: t.nav.adminHealth },
-          { key: '/admin/audit', icon: <AuditOutlined />, label: t.nav.adminAudit },
-        );
-      }
       pushSection('admin', '平台管理', adminChildren);
     }
 
     const accountChildren: MenuItem[] = [
       { key: '/me', icon: <UserOutlined />, label: '个人中心' },
     ];
-    if (apiMode !== 'real') {
-      accountChildren.push({ key: '/me?tab=tokens', icon: <KeyOutlined />, label: '我的 API Token' });
-    }
     pushSection('account', '个人与凭证', accountChildren);
 
     const sysChildren: MenuItem[] = [
       { key: 'action:home', icon: <GlobalOutlined />, label: '返回产品官网' },
+      {
+        key: 'action:logout',
+        icon: <LogoutOutlined />,
+        label: '退出登录',
+        danger: true,
+      },
     ];
-    if (import.meta.env.VITE_API_MODE !== 'real') {
-      sysChildren.push({
-        key: 'action:reset-mock',
-        icon: <ReloadOutlined />,
-        label: '重置 Mock 数据',
-      });
-    }
-    sysChildren.push({
-      key: 'action:logout',
-      icon: <LogoutOutlined />,
-      label: '退出登录',
-      danger: true,
-    });
     pushSection('system', '系统与会话', sysChildren);
 
     return items;
@@ -239,8 +215,7 @@ export function AppShell() {
   const selectedKey = useMemo(() => {
     const path = location.pathname;
     if (path === '/me') {
-      const tab = new URLSearchParams(location.search).get('tab');
-      return tab === 'tokens' ? '/me?tab=tokens' : '/me';
+      return '/me';
     }
     if (path.startsWith('/admin/')) {
       return path in ADMIN_ROUTE_LABELS ? path : '/admin/spaces';
@@ -260,15 +235,14 @@ export function AppShell() {
     ];
     const matched = candidates.find((key) => path.startsWith(key));
     return matched ?? (activeSpaceId ? `/s/${activeSpaceId}/overview` : '/me');
-  }, [activeSpaceId, location.pathname, location.search]);
+  }, [activeSpaceId, location.pathname]);
 
   const breadcrumbItems = useMemo(() => {
     const path = location.pathname;
     if (path === '/me') {
-      const tab = new URLSearchParams(location.search).get('tab');
       return [
         { title: '个人与凭证' },
-        { title: tab === 'tokens' ? '我的 API Token' : '个人中心' },
+        { title: '个人中心' },
       ];
     }
     if (path.startsWith('/admin/')) {
@@ -303,7 +277,7 @@ export function AppShell() {
       }
     });
     return baseItems;
-  }, [activeMembership?.space.name, activeSpaceId, location.pathname, location.search]);
+  }, [activeMembership?.space.name, activeSpaceId, location.pathname]);
 
   const transitionKey = useMemo(() => {
     const kbMatch = location.pathname.match(/^\/s\/[^/]+\/kb\/[^/]+/);
@@ -342,14 +316,6 @@ export function AppShell() {
     }
     if (key === 'action:logout') {
       await handleLogout();
-      return;
-    }
-    if (key === 'action:reset-mock' && import.meta.env.VITE_API_MODE !== 'real') {
-      const { resetMockDb } = await import('@/mocks/db');
-      resetMockDb({ keepUser: true });
-      queryClient.clear();
-      message.success('Mock 数据已重置');
-      window.location.reload();
       return;
     }
     navigate(key);
@@ -391,7 +357,7 @@ export function AppShell() {
               <div className="mk-sider-status-pill">
                 <Space size={8}>
                   <span className="mk-status-pulse is-green" />
-                  <span>{apiMode === 'real' ? '真实接口模式' : `${apiMode.toUpperCase()} 模式`}</span>
+                  <span>真实接口模式</span>
                 </Space>
                 <Typography.Text style={{ fontSize: 11, color: '#94a3b8' }}>V1</Typography.Text>
               </div>
@@ -481,8 +447,6 @@ export function AppShell() {
           </Space>
         </Header>
 
-        <HybridModeBanner />
-
         <Content className="mk-console-stage">
           <div key={transitionKey} className="mk-page-enter">
             <Outlet />
@@ -503,7 +467,7 @@ export function AppShell() {
             : 'PDF（含扫描件 OCR）、DOC/DOCX、XLS/XLSX、PPT/PPTX、Markdown、TXT、HTML'}
           。
         </Typography.Paragraph>
-        {apiMode !== 'real' || caps?.features.mcp_tokens ? (
+        {caps?.features.mcp_tokens ? (
           <Typography.Paragraph>
             <strong>MCP 接入：</strong>管理端面向管理员与编辑者维护知识；外部客户端与 MyAI 请前往「MCP 访问」创建只读令牌，通过 Streamable HTTP 端点受控查询。
           </Typography.Paragraph>

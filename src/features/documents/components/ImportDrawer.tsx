@@ -20,7 +20,10 @@ import {
 import dayjs from 'dayjs';
 import { useReducer, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { api, ApiError, apiMode, qk } from '@/api';
+import { api, ApiError, qk } from '@/api';
+import { forgetUploadBatch, resumeBatchCreate, uploadBatchResumeKey, uploadFileIdentity } from '@/api/uploadBatchResume';
+import { useSessionStore } from '@/stores/session';
+import { newUploadId } from '@/utils/uploadId';
 import type { DocumentCreateMeta, MetadataValue } from '@/api/types';
 import { MetadataFieldsForm } from '@/components';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -109,6 +112,7 @@ export function ImportDrawer({
   const queryClient = useQueryClient();
   const { message } = AntdApp.useApp();
   const { data: caps } = useCapabilities();
+  const userId = useSessionStore((state) => state.user?.id);
 
   const [tab, setTab] = useState<'upload' | 'text' | 'url'>(initialTab);
   const [queue, dispatch] = useReducer(queueReducer, []);
@@ -122,8 +126,16 @@ export function ImportDrawer({
   const [metaForm] = Form.useForm();
   const [textForm] = Form.useForm();
   const [urlForm] = Form.useForm();
+  const urlImport = useRef<{ signature: string; key: string } | null>(null);
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const batchCreation = useRef<{ signature: string; key: string } | null>(null);
+  const [activeBatch, setActiveBatch] = useState<{
+    id: string; // 批次 UUID。
+    storeKey: string; // 用于浏览器刷新后找回该批次的索引。
+    remaining: string[]; // 批次内尚未受理的队列项。
+    order: string[]; // 批次内文件次序，重试时保持其序号。
+    meta?: DocumentCreateMeta; // 创建批次时冻结的登记参数。
+  } | null>(null);
 
   const schemaQuery = useQuery({
     queryKey: qk.metadataFields(spaceId, kbId),
@@ -160,17 +172,19 @@ export function ImportDrawer({
         status: check.valid ? 'waiting' : 'invalid',
         percent: 0,
         error: check.reason,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: newUploadId(),
       };
     });
     dispatch({ type: 'ADD', items });
   };
 
-  const finishBatch = async (batchId: string) => {
+  const finishBatch = async (batchId: string, storeKey = activeBatch?.storeKey) => {
     try {
       await api.batchesApi.close(spaceId, kbId, batchId);
       setPendingClose(null);
       setCreatedBatchId(batchId);
+      if (storeKey) forgetUploadBatch(storeKey);
+      setActiveBatch(null);
     } catch (err) {
       setPendingClose(batchId);
       message.error(t.documentBatch.closeFailed(err instanceof Error ? err.message : ''));
@@ -180,18 +194,27 @@ export function ImportDrawer({
   };
 
   const runUploadQueue = async (itemsToSend: UploadQueueItem[]) => {
-    if (itemsToSend.length === 0 || uploading || pendingClose) return;
+    if (!caps || itemsToSend.length === 0 || uploading || pendingClose) return;
     setUploading(true);
     setCreatedBatchId(null);
 
-    const meta = serializeMeta(metaForm.getFieldsValue());
-    let batchId: string | undefined;
+    let resumableBatch = activeBatch;
+    const meta = resumableBatch ? resumableBatch.meta : serializeMeta(metaForm.getFieldsValue());
+    let batchId = resumableBatch?.id;
 
-    if (itemsToSend.length > 1 && caps?.features.batches) {
+    if (!batchId && itemsToSend.length > 1 && caps.features.batches) {
       // 1. 创建响应中断时，未变更的本地清单复用同一个操作键。
-      const signature = JSON.stringify([itemsToSend.map((item) => item.uid), meta]);
+      const order = [...itemsToSend].sort((a, b) => {
+        const left = uploadFileIdentity(a.file);
+        const right = uploadFileIdentity(b.file);
+        return left < right ? -1 : left > right ? 1 : 0;
+      }).map((item) => item.uid);
+      const storeKey = caps.upload.resumable && userId
+        ? uploadBatchResumeKey([spaceId, kbId, userId], itemsToSend.map((item) => item.file), meta)
+        : '';
+      const signature = storeKey || JSON.stringify([order, meta]);
       if (batchCreation.current?.signature !== signature) {
-        batchCreation.current = { signature, key: crypto.randomUUID() };
+        batchCreation.current = { signature, key: storeKey ? resumeBatchCreate(storeKey) : newUploadId() };
       }
       try {
         const batch = await api.batchesApi.create(
@@ -201,6 +224,10 @@ export function ImportDrawer({
           batchCreation.current.key,
         );
         batchId = batch.id;
+        if (caps.upload.resumable) {
+          resumableBatch = { id: batch.id, storeKey, order, remaining: order, meta };
+          setActiveBatch(resumableBatch);
+        }
         batchCreation.current = null;
       } catch (err) {
         message.error(t.documentBatch.createFailed(err instanceof Error ? err.message : ''));
@@ -211,6 +238,7 @@ export function ImportDrawer({
 
     const concurrency = Math.max(1, uploadCap.max_concurrent_uploads || 3);
     let cursor = 0;
+    const remaining = new Set(resumableBatch?.remaining);
 
     const worker = async () => {
       while (cursor < itemsToSend.length) {
@@ -231,7 +259,11 @@ export function ImportDrawer({
           await api.documentsApi.upload(spaceId, kbId, {
             file: item.file,
             meta,
+            resumable: caps?.upload.resumable && caps.upload.part_bytes && caps.upload.parallel_parts
+              ? { part_bytes: caps.upload.part_bytes, parallel_parts: caps.upload.parallel_parts }
+              : undefined,
             batchId,
+            batchItem: resumableBatch ? resumableBatch.order.indexOf(item.uid) + 1 : undefined,
             signal: controller.signal,
             idempotencyKey: item.idempotencyKey,
             onProgress: (loaded, total) => {
@@ -239,9 +271,11 @@ export function ImportDrawer({
               dispatch({ type: 'UPDATE', uid: item.uid, patch: { percent: pct } });
             },
           });
+          remaining.delete(item.uid);
           dispatch({ type: 'UPDATE', uid: item.uid, patch: { status: 'queued', percent: 100 } });
         } catch (err) {
           if (err instanceof ApiError && err.code === 'duplicate_document') {
+            remaining.delete(item.uid);
             dispatch({
               type: 'UPDATE',
               uid: item.uid,
@@ -274,8 +308,12 @@ export function ImportDrawer({
       Array.from({ length: Math.min(concurrency, itemsToSend.length) }, () => worker()),
     );
 
-    // 2. 停止接收文件后才开放批次详情。未受理的文件仍留在当前队列。
-    if (batchId) await finishBatch(batchId);
+    // 2. 保留有失败项的批次，以原分片会话重试。所有文件受理后自动关闭批次。
+    if (resumableBatch && remaining.size > 0) {
+      setActiveBatch({ ...resumableBatch, remaining: [...remaining] });
+    } else if (batchId) {
+      await finishBatch(batchId, resumableBatch?.storeKey);
+    }
 
     setUploading(false);
     void queryClient.invalidateQueries({ queryKey: ['spaces', spaceId, 'kb', kbId, 'documents'] });
@@ -283,11 +321,12 @@ export function ImportDrawer({
   };
 
   const handleStartUpload = () => {
-    const waiting = queue.filter((i) => i.status === 'waiting' || i.status === 'failed');
+    const waiting = queue.filter((i) => activeBatch ? activeBatch.remaining.includes(i.uid) : i.status === 'waiting' || i.status === 'failed');
     void runUploadQueue(waiting);
   };
 
   const handleClose = () => {
+    if (urlSubmitting) return;
     if (uploading) {
       message.warning(t.documentBatch.waitForClose);
       return;
@@ -298,6 +337,7 @@ export function ImportDrawer({
     controllersRef.current.clear();
     dispatch({ type: 'RESET' });
     batchCreation.current = null;
+    setActiveBatch(null);
     setPendingClose(null);
     setCreatedBatchId(null);
     onClose();
@@ -315,7 +355,7 @@ export function ImportDrawer({
         spaceId,
         kbId,
         { ...vals, meta },
-        crypto.randomUUID(),
+        newUploadId(),
       );
       message.success('已提交文本入库');
       textForm.resetFields();
@@ -336,13 +376,16 @@ export function ImportDrawer({
     setUrlError(null);
     try {
       const meta = serializeMeta(metaForm.getFieldsValue());
-      const res = await api.documentsApi.importUrl(
-        spaceId,
-        kbId,
-        { ...vals, meta },
-        crypto.randomUUID(),
-      );
-      message.success('已提交网页抓取任务');
+      // 1. 同一个库、地址和表单内容在失败后重试时复用幂等键。
+      const body = { url: vals.url.trim(), title: vals.title?.trim(), meta };
+      const signature = JSON.stringify([spaceId, kbId, body]);
+      if (urlImport.current?.signature !== signature) {
+        urlImport.current = { signature, key: newUploadId() };
+      }
+      const res = await api.documentsApi.importUrl(spaceId, kbId, body, urlImport.current.key);
+      // 2. 后端完成抓取和版本登记后，跳转到解析时间线。
+      urlImport.current = null;
+      message.success(t.urlImport.queued);
       urlForm.resetFields();
       void queryClient.invalidateQueries({
         queryKey: ['spaces', spaceId, 'kb', kbId, 'documents'],
@@ -351,13 +394,13 @@ export function ImportDrawer({
       navigate(`/s/${spaceId}/kb/${kbId}/documents/${res.document.id}?tab=timeline`);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.fieldErrors?.url) {
-          urlForm.setFields([{ name: 'url', errors: [err.fieldErrors.url] }]);
+        if (err.fieldErrors?.url || err.code === 'url_blocked') {
+          urlForm.setFields([{ name: 'url', errors: [err.fieldErrors?.url ?? err.message] }]);
         } else {
           setUrlError(err.message);
         }
       } else {
-        setUrlError('网页导入失败');
+        setUrlError(t.urlImport.failed);
       }
     } finally {
       setUrlSubmitting(false);
@@ -370,7 +413,8 @@ export function ImportDrawer({
         <Alert
           type="info"
           showIcon
-          title={`支持格式：${uploadCap.allowed_extensions.join(' / ')}，单文件上限 ${formatBytes(uploadCap.max_file_bytes)}${apiMode === 'hybrid' ? '（Hybrid 模式最多 3 并发，不创建批次）' : ''}`}
+          title={`支持格式：${uploadCap.allowed_extensions.join(' / ')}，单文件上限 ${formatBytes(uploadCap.max_file_bytes)}`}
+          description={caps?.upload.resumable ? t.documentUpload.resumeHelp : undefined}
         />
 
         <Collapse
@@ -407,7 +451,7 @@ export function ImportDrawer({
                 <Space direction="vertical" size={12} style={{ width: '100%' }}>
                   <Upload.Dragger
                     multiple
-                    disabled={uploading || Boolean(pendingClose)}
+                    disabled={!caps || uploading || Boolean(pendingClose) || Boolean(activeBatch)}
                     showUploadList={false}
                     beforeUpload={(_, fileList) => {
                       if (fileList[0]?.uid && _?.uid === fileList[0].uid) {
@@ -422,7 +466,7 @@ export function ImportDrawer({
                     <p className="ant-upload-text">点击或拖拽文件到此区域</p>
                     <p className="ant-upload-hint">
                       单批最多 {uploadCap.max_files_per_batch}{' '}
-                      个文件，前端按每请求一个文件自动并发提交
+                      个文件，{caps?.upload.resumable ? '支持文件分片并行和续传' : '按单文件并发提交'}
                     </p>
                   </Upload.Dragger>
 
@@ -447,6 +491,7 @@ export function ImportDrawer({
                                 <Button
                                   key="retry"
                                   size="small"
+                                  disabled={uploading || Boolean(pendingClose) || Boolean(activeBatch && !activeBatch.remaining.includes(item.uid))}
                                   onClick={() => void runUploadQueue([item])}
                                 >
                                   重试
@@ -464,6 +509,7 @@ export function ImportDrawer({
                                   key="rm"
                                   size="small"
                                   type="text"
+                                  disabled={uploading || Boolean(activeBatch)}
                                   onClick={() => dispatch({ type: 'REMOVE', uid: item.uid })}
                                 >
                                   移除
@@ -523,16 +569,24 @@ export function ImportDrawer({
                           type="primary"
                           loading={uploading}
                           disabled={
-                            Boolean(pendingClose) ||
-                            !queue.some((i) => i.status === 'waiting' || i.status === 'failed')
+                            !caps || Boolean(pendingClose) ||
+                            !queue.some((i) => activeBatch ? activeBatch.remaining.includes(i.uid) : i.status === 'waiting' || i.status === 'failed')
                           }
                           onClick={handleStartUpload}
                         >
                           开始上传
                         </Button>
-                        <Button disabled={uploading || Boolean(pendingClose)} onClick={() => dispatch({ type: 'RESET' })}>
+                        <Button disabled={uploading || Boolean(pendingClose) || Boolean(activeBatch)} onClick={() => dispatch({ type: 'RESET' })}>
                           清空队列
                         </Button>
+                        {activeBatch && !pendingClose && (
+                          <Button disabled={uploading} onClick={async () => {
+                            setUploading(true);
+                            try { await finishBatch(activeBatch.id); } finally { setUploading(false); }
+                          }}>
+                            结束批次，保留已提交文件
+                          </Button>
+                        )}
                         {pendingClose && (
                           <Button loading={uploading} onClick={async () => {
                             setUploading(true);
@@ -602,14 +656,17 @@ export function ImportDrawer({
             },
             {
               key: 'url',
-              label: '公开网页 URL',
+              label: t.urlImport.tab,
               disabled: !caps?.features.url_import,
               children: (
                 <Space direction="vertical" size={12} style={{ width: '100%' }}>
                   <Alert
                     type="warning"
                     showIcon
-                    title="仅支持公开可访问的单个 HTTP/HTTPS 网页或受支持文件的直接下载链接；V1 不支持登录页、整站爬取或依赖 JavaScript 渲染的页面。"
+                    title={t.urlImport.help(
+                      formatBytes(caps?.url_import.max_html_bytes || 2 * 1024 * 1024),
+                      formatBytes(caps?.url_import.max_bytes || 16 * 1024 * 1024),
+                    )}
                   />
                   {urlError && <Alert type="error" showIcon title={urlError} />}
                   <Form form={urlForm} layout="vertical" onFinish={(v) => void handleImportUrl(v)}>
@@ -627,7 +684,10 @@ export function ImportDrawer({
                         },
                       ]}
                     >
-                      <Input placeholder="https://docs.example.com/guide" />
+                      <Input
+                      maxLength={caps?.url_import.max_url_length ?? 2048}
+                      placeholder="https://docs.example.com/guide"
+                    />
                     </Form.Item>
                     <Form.Item name="title" label="自定义标题（选填，留空自动提取）">
                       <Input maxLength={200} />

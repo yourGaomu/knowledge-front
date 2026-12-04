@@ -36,7 +36,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { api, ApiError, apiMode, qk } from '@/api';
+import { api, ApiError, qk } from '@/api';
 import type {
   KbCreateRequest,
   KbManagementSummary,
@@ -60,7 +60,6 @@ import { formatBytes } from '@/utils/format';
 export default function KbListPage() {
   const { spaceId } = useCurrentSpace();
   const can = usePermission();
-  const isReal = apiMode === 'real';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { message } = AntdApp.useApp();
@@ -765,7 +764,7 @@ export default function KbListPage() {
         <Form
           form={createForm}
           layout="vertical"
-          initialValues={{ channelList: isReal ? ['bm25'] : ['bm25', 'vector'], visibility: 'space_members' }}
+          initialValues={{ channelList: ['bm25'], visibility: 'space_members' }}
           onFinish={(vals: {
             name: string;
             description?: string;
@@ -815,20 +814,16 @@ export default function KbListPage() {
           <Form.Item
             name="channelList"
             label="初始检索通道"
-            extra={
-              isReal
-                ? '当前版本仅开放 BM25 关键词发布与检索；开启向量或图谱将跳过 BM25 发布'
-                : '创建后可前往知识库设置绑定 Embedding 模型与图谱抽取配置'
-            }
+            extra="当前版本仅开放 BM25 关键词发布与检索；开启向量或图谱将跳过 BM25 发布"
           >
             <Checkbox.Group
               options={[
                 { label: 'BM25 关键词', value: 'bm25' },
-                { label: isReal ? '向量检索（暂未开放）' : '向量检索', value: 'vector', disabled: isReal },
+                { label: '向量检索（暂未开放）', value: 'vector', disabled: true },
                 {
-                  label: isReal ? '基础知识图谱（暂未开放）' : '基础知识图谱（Neo4j）',
+                  label: '基础知识图谱（暂未开放）',
                   value: 'graph',
-                  disabled: isReal,
+                  disabled: true,
                 },
               ]}
             />

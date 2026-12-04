@@ -546,6 +546,12 @@ Owner/Admin 可切换到知识库管理视图配置可见性、成员访问名�
   3. **Asynq 异步队列状态表**：队列名（轻解析/重解析/索引/图谱/投影等）、等待中 `pending`、执行中 `active`、24h 失败数 `failed_24h`、最老等待任务耗时 `oldest_pending_age_s`（格式化为时长，过长标橙）；
   4. **运行摘要指标（3 卡）**：24h 入库成功率、1h 检索 P95 延迟、1h MCP 调用量。
 
+#### P-29 实例运行配置
+- **路由**：`/admin/runtime-config`。
+- **接口**：`GET /api/v1/admin/runtime-config`，仅限 `platform_admin`，读取启动期冻结的脱敏配置快照。
+- **内容区**：展示上传/断点续传限制、URL 抓取与 SSRF 防护边界、gRPC/OpenSandbox 解析资源、BM25/向量/图谱通道状态、对象存储摘要和 Asynq 队列配置。
+- **安全边界**：不展示密码、Token、API Key、私有镜像凭证或完整内部连接串；环境变量变更需要重启服务后重新读取。
+
 #### P-26 平台审计日志
 - **路由**：`/admin/audit`。
 - **内容**：`PageHeader("平台审计日志")` + 空间选择器（全部空间 / 指定空间）+ `AuditLogTable`（不传固定 `spaceId`，走 `/api/v1/admin/audit-logs`）。

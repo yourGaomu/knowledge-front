@@ -6,7 +6,7 @@ server {
   index index.html;
 
   # 与后端单文件最大上传限制保持一致
-  client_max_body_size 64m;
+  client_max_body_size 17m; # 单个请求上限，正式文件上传按 8 MiB 分片。
 
   add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" always;
   add_header X-Content-Type-Options nosniff always;
@@ -18,7 +18,7 @@ server {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 60s;
+    proxy_read_timeout 75s; # 等待分片合并和原件校验。
   }
 
   # 只读 MCP Streamable HTTP 端点

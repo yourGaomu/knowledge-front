@@ -9,8 +9,10 @@ import type {
   InvitationCreateResult,
   ModelEndpoint,
   ModelEndpointInput,
+  ParserSettings,
   Page,
   PlatformRole,
+  RuntimeConfig,
   SpaceRole,
 } from '../types';
 
@@ -73,4 +75,17 @@ export const adminApi = {
     ),
 
   health: () => http.get<HealthReport>(`${API_PREFIX}/admin/health`),
+
+  /** 读取平台管理员可见的脱敏实例运行配置。 */
+  runtimeConfig: () => http.get<RuntimeConfig>(`${API_PREFIX}/admin/runtime-config`),
+
+  parser: () => http.get<ParserSettings>(`${API_PREFIX}/admin/parser`),
+
+  switchParser: (body: { strategy_id: ParserSettings['active_mode']; expected_version: number }) =>
+    http.put<ParserSettings>(`${API_PREFIX}/admin/parser`, { body }),
+
+  testParser: (strategyId: ParserSettings['active_mode']) =>
+    http.post<{ ok: boolean; strategy_id: string }>(`${API_PREFIX}/admin/parser/test`, {
+      body: { strategy_id: strategyId },
+    }),
 };

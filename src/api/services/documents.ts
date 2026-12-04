@@ -12,6 +12,7 @@ import type {
   VersionSummary,
 } from '../types';
 import { uploadFile } from '../upload';
+import { uploadResumable, type ResumableUploadSettings } from '../resumableUpload';
 
 export interface UploadDocumentResult {
   document: DocumentSummary;
@@ -30,12 +31,23 @@ export const documentsApi = {
     opts: {
       file: File;
       meta?: DocumentCreateMeta;
-      batchId?: string;
+      resumable?: ResumableUploadSettings; // 服务端的正式分片上传参数。
+      batchId?: string; // 上传批次标识。
+      batchItem?: number; // 批次内的文件序号。
       onProgress?: (loaded: number, total: number) => void;
       signal?: AbortSignal;
       idempotencyKey?: string;
     },
   ): Promise<UploadDocumentResult> => {
+    if (opts.resumable) {
+      return uploadResumable<UploadDocumentResult>({
+        ...opts,
+        url: `${kbBase(spaceId, kbId)}/upload-sessions`,
+        settings: opts.resumable,
+        title: opts.meta?.title,
+        tags: opts.meta?.tags,
+      });
+    }
     const fields: Record<string, string> = {};
     if (opts.meta) {
       fields.meta = JSON.stringify(opts.meta);
@@ -79,6 +91,7 @@ export const documentsApi = {
     http.post<UploadDocumentResult>(`${kbBase(spaceId, kbId)}/documents/url`, {
       body,
       idempotencyKey,
+      timeoutMs: 55_000, // 与服务端抓取和登记的总预算对齐。
     }),
 
   get: (spaceId: string, kbId: string, docId: string) =>
@@ -100,11 +113,22 @@ export const documentsApi = {
     opts: {
       file: File;
       acknowledgeManualChanges?: boolean;
+      resumable?: ResumableUploadSettings; // 服务端的正式分片上传参数。
       onProgress?: (loaded: number, total: number) => void;
       signal?: AbortSignal;
       idempotencyKey?: string;
     },
   ): Promise<VersionSummary> => {
+    if (opts.resumable) {
+      const res = await uploadResumable<UploadDocumentResult>({
+        ...opts,
+        url: `${kbBase(spaceId, kbId)}/upload-sessions`,
+        settings: opts.resumable,
+        documentId: docId,
+        acknowledge: opts.acknowledgeManualChanges,
+      });
+      return res.version;
+    }
     const fields: Record<string, string> = {};
     if (opts.acknowledgeManualChanges) {
       fields.acknowledge_manual_changes = 'true';

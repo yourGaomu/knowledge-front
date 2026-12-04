@@ -182,7 +182,7 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 
 > `real` 版本发布仅对已配置 OpenSearch 且启用 BM25、关闭向量的活动库执行。`latest_version` 是最新提交版本；`current_version` 是最后一次成功发布的版本，新版未发布时不变。旧版区间关闭、新版刷新并提交发布序号后，新版成为 `published` 并返回 `published_at`，旧版归为 `superseded`。撤下保留 `current_version` 指向最后生效版本供追溯，其 `publish_state` 变为 `withdrawn`，`searchable=false`。列表支持 `publish_state`、`withdrawn=true` 筛选；库与空间的已发布计数排除撤下文档。`searchable` 不是依赖健康探针。`hybrid` 开发契约不变。
 
-> 真实换版一次只允许一个在途版本，撤下后不得换版、重解析或重试，状态冲突返回 `409 version_state_conflict`。上传新版使用新的原件；同原件重解析以当前生效版为来源，共享原件对象并生成独立版本及解析产物。当前版（无生效版时为最新版本）有人工正文或仍停用的切片时，未确认提交返回 `409 manual_changes_unacknowledged`，`error.details.documents` 为 `{ id, title, manual_changes: { edited_chunks, disabled_chunks } }[]`。确认后提交 `acknowledge_manual_changes: true`（multipart 为字符串 `"true"`），旧版修改保留，不继承到新版本。
+> 真实换版一次只允许一个在途版本，撤下后不得换版、重解析或重试，状态冲突返回 `409 version_state_conflict`。上传新版使用新的原件；同原件重解析以当前生效版为来源，共享原件对象并生成独立版本及解析产物。当前版（无生效版时为最新版本）有人工正文或仍停用的切片时，未确认提交返回 `409 manual_changes_unacknowledged`，`error.details.documents` 为 `{ id, title, manual_changes: { edited_chunks, disabled_chunks } }[]`。确认后在分片清单传 `acknowledge: true`；重解析传 `acknowledge_manual_changes: true`（旧 multipart 入口为字符串 `"true"`），旧版修改保留，不继承到新版本。
 
 > 新处理的正式文档可返回 IR `heading`、`code` 和 `paragraph`，表格暂按带定位的行文本预览。切片 `locator.block_range` 为覆盖的 IR 块序号闭区间，块内字符偏移保留在服务端；已有派生产物不补造此范围。Word 原件段落可通过现有 `locator.paragraph` 返回。单行或表头超限返回处理失败码 `chunk_limit`。
 
@@ -190,8 +190,11 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 |---|---|---|---|---|
 | GET | `{KB}/documents` | `DocumentListParams`（见类型） | `Page<DocumentSummary>` | sort: `updated_at`、`title`、`size_bytes` |
 | POST | `{KB}/documents` | multipart：`file` + 可选 `meta`（JSON 字符串 `DocumentCreateMeta`）+ 可选 `batch_id` | `202 { document: DocumentSummary, version: VersionSummary }` | `upload`；409 `duplicate_document`（`details.existing_document_id`） |
+| POST | `{KB}/upload-sessions` | `{filename, size_bytes, part_sha256, document_id?, acknowledge?, title?, tags?, batch_id?, batch_item?}` | `200 {id, parts, expires_at}` | 创建或恢复会话；`parts` 只含已确认的分片序号。 |
+| PUT | `{KB}/upload-sessions/{id}/parts/{part}` | 二进制分片（`application/octet-stream`）；序号从 1 开始 | `204` | SHA-256 和大小都匹配后才保存。 |
+| POST | `{KB}/upload-sessions/{id}/complete` | `{}` | `202 { document, version }` | 合并并流式校验原件后登记及入队；批次不可改写。 |
 | POST | `{KB}/documents/text` | `{ title, format: 'markdown'\|'text', content, meta? }` | `202 { document, version }` | `text_import` |
-| POST | `{KB}/documents/url` | `{ url, title?, meta? }` | `202 { document, version }` | `url_import`；422 `url_blocked`（私网/协议/端口） |
+| POST | `{KB}/documents/url` | `{ url, title?, meta?: { title?, tags? } }`，可选 `Idempotency-Key` UUID | `202 { document, version }` | 已接通正式后端，由具备知识库写权限的成员提交。 |
 | GET | `{KB}/documents/{doc_id}` | – | `DocumentDetail` | |
 | PATCH | `{KB}/documents/{doc_id}` | `DocumentPatch` | `DocumentDetail` | 409 `stale_metadata_version` |
 | DELETE | `{KB}/documents/{doc_id}` | – | `202 DocumentSummary` | 逻辑删除，后台清理 |
@@ -220,6 +223,18 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 
 `PATCH` 正文不得为空，最多 4,000 个 Unicode 字符；备注最多 500 字符。`expected_revision` 要与当前值相同，冲突不覆盖已保存的修改。真实写操作要求目标库内容写权限和 `editable=true`；历史版本、已撤下版本和发布中被冻结的切片只读。原件、IR 和来源定位不因人工操作改变。停用写入后立即排除检索和邻接；已发布切片的 BM25 更新异步等待刷新，期间不以旧匹配返回新正文。`index_sync.bm25` 可为 `pending`、`synced` 或 `n/a`；向量、图谱为 `n/a`。
 
+**正式 URL 导入。** Go 在请求内完成抓取和快照保存，成功后返回 `202` 及首版。后续解析使用尝试创建时选定的 gRPC 或 OpenSandbox 策略。静态网页正文存为 Markdown 快照，PDF、DOCX、XLSX、Markdown 和 TXT 直链接入现有文件解析。重新解析使用已存快照。
+
+- 允许公开 HTTP/HTTPS 标准端口，地址最多 2048 字节。抓取预算 40 秒，最多 3 次逐跳校验的重定向，只读取单一页面或文件。`url_import.max_html_bytes` 默认 4 MiB，可配 1–16 MiB；`url_import.max_bytes` 指文件直链上限，默认 64 MiB，可配 1–128 MiB。
+- `source_type` 返回 `url`，`source_url` 保存提交地址的协议、主机和路径。查询参数只用在本次抓取中，保留到文档中的来源链接可能需要单独打开原地址。
+- 相同知识库、创建人和操作键再次提交相同参数，返回已登记文档与原首版。使用相同键提交不同参数返回 409 `idempotency_conflict`。相同内容再次创建时沿用知识库内原件哈希去重，返回 409 `duplicate_document`。
+
+#### 本地文件分片上传
+
+- 正式管理端按 `upload.resumable`、`upload.part_bytes` 和 `upload.parallel_parts` 使用分片。默认原件限额 64 MiB（服务端配置 `KNOWLEDGE_MAX_FILE_MIB`，允许 1–128），分片 8 MiB，每文件最多 3 片并行；不需要让反向代理接收整份大文件。原单请求表单路由仍限 16 MiB 或更低的部署限额。
+- 会话按发起账号、空间、知识库、文件清单及登记参数隔离，有效期 24 小时。重选同一文件并使用相同登记参数可恢复；同会话重复完成返回同一登记结果，不另建文档或 Attempt。每次请求重新校验写权限，上传完成前不会创建文档。
+- 缺片返回 `409 upload_parts_missing`，分片不匹配返回 `422 upload_part_invalid`，过期返回 `410 upload_session_expired`，并发繁忙返回 `429 rate_limited`。原件超过范围返回 `413 file_too_large`。解析仍有独立的时间、页数、解包大小与 IR 预算。
+
 ### 3.6 批次
 
 | 方法 | 路径 | 请求 | 响应 |
@@ -231,7 +246,7 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | POST | `{KB}/batches/{batch_id}/retry-failed` | – | `202 Batch`（新批次，`parent_batch_id` 指向原批次） |
 | POST | `{KB}/batches/{batch_id}/close` | – | `Batch`（上传批次全部文件提交完毕后调用） |
 
-上传批次流程：`POST batches {type:'upload', total, meta?}` → 每个文件 `POST documents`（带 `batch_id`）→ 创建者 `POST batches/{id}/close`。同库重复文件返回 409 并登记 `skipped_duplicate`。单批最多 20 项，上传批次达到声明容量或关闭后不接受新文件；关闭不等待解析完成。前端未提交成功的文件标为本地上传失败，可重新提交。服务端不为未送达的文件构造任务，已关闭批次按 `counts.unsubmitted` 汇总差额。
+上传批次流程：`POST batches {type:'upload', total, meta?}` → 每份文件以 `batch_id` 及从 1 起的 `batch_item` 开启或恢复会话 → 文件全部受理或主动结束后 `POST batches/{id}/close`。同库重复文件返回 409 并登记 `skipped_duplicate`。单批最多 20 项；已满或关闭后不接收新文件。失败时保留原批次可续传；同一标签页刷新后应重新选择原批全量文件并沿用原标签。主动关闭不等解析，也不为未受理的文件创建解析任务；`counts.unsubmitted` 汇总差额。
 
 批次、明细及文档都按当前空间和知识库授权；有内容读权限可查看，活动库内 Owner/Admin/Editor 才能创建和重试，只有上传批次创建者可上传到该批次或关闭它。真实入口支持标题、标签，不接受未实现的自定义字段。创建批次、批次内上传可带 UUID 幂等键；参数变更后复用同一键返回 `409 idempotency_conflict`。批量重解析和指定版本重试整批受理或整批回滚。
 
@@ -313,6 +328,10 @@ FF `search`。下面是当前 `real` 已实现范围；多通道、Rerank 和过
 | PATCH | `/api/v1/admin/model-endpoints/{id}` | `Partial<ModelEndpointInput>`（改 `base_url` → 生成新 version） | `ModelEndpoint` |
 | POST | `/api/v1/admin/model-endpoints/{id}/test` | `{ credential_id? }` | `CredentialVerifyResult` |
 | GET | `/api/v1/admin/health` | – | `HealthReport` |
+| GET | `/api/v1/admin/runtime-config` | – | `RuntimeConfig`（仅返回限额、开关和资源摘要，不返回任何凭证） |
+| GET | `/api/v1/admin/parser` | – | `ParserSettings`（只返回当前模式、配置版本和脱敏可用状态） |
+| PUT | `/api/v1/admin/parser` | `{ strategy_id, expected_version }` | `ParserSettings`；版本过期返回 409 |
+| POST | `/api/v1/admin/parser/test` | `{ strategy_id }` | `{ ok, strategy_id }`，使用合成文档检查解析链路 |
 
 ## 4. TypeScript 类型
 
@@ -348,7 +367,7 @@ export type ErrorCode =
   | 'name_taken' | 'duplicate_document' | 'version_state_conflict' | 'stale_metadata_version'
   | 'batch_state_conflict' | 'no_retryable_items' | 'idempotency_conflict'
   | 'stale_chunk_revision' | 'stale_schema_version' | 'stale_settings_version' | 'manual_changes_unacknowledged'
-  | 'read_only_version' | 'kb_archived' | 'upload_slots_busy' | 'url_blocked' | 'url_fetch_failed' | 'processing_failed'
+  | 'read_only_version' | 'kb_archived' | 'upload_slots_busy' | 'url_blocked' | 'url_fetch_failed' | 'url_empty_content' | 'url_html_too_large' | 'processing_failed'
   | 'metadata_limit_exceeded'
   // 模型/外发
   | 'egress_not_authorized' | 'endpoint_not_approved' | 'credential_invalid' | 'credential_in_use' | 'budget_exceeded'
@@ -397,7 +416,7 @@ export interface McpToolDef { name: McpTool; title: string; description: string;
 export interface Capabilities {
   upload: { max_file_bytes: number; allowed_extensions: string[]; max_files_per_batch: number; max_concurrent_uploads: number };
   text_import: { max_chars: number };
-  url_import: { enabled: boolean; max_bytes: number };
+  url_import: { enabled: boolean; max_bytes: number; max_url_length?: number };
   metadata: { max_fields_per_kb: number; max_attrs_per_doc: number; max_value_length: number; max_tags_per_doc: number };
   invitation: { expires_in_hours: number };
   password_policy: { min_length: number; require_classes: number };   // require_classes: 需包含的字符类别数(大写/小写/数字/符号)
@@ -859,6 +878,9 @@ export interface HealthReport {
   queues: Array<{ name: string; pending: number; active: number; failed_24h: number; oldest_pending_age_s: number }>;
   metrics?: { ingest_success_rate_24h?: number; search_p95_ms_1h?: number; mcp_calls_1h?: number };
 }
+export type ParserStrategyID = 'grpc_v1' | 'opensandbox_v1';
+export interface ParserMode { id: ParserStrategyID; display_name: string; available: boolean; status: 'ready' | 'unconfigured' }
+export interface ParserSettings { active_mode: ParserStrategyID; settings_version: number; updated_at: ISODateTime; available_modes: ParserMode[] }
 ```
 
 ## 5. 枚举：文案、颜色、终态
@@ -1017,7 +1039,9 @@ export function documentNeedsPolling(d: DocumentSummary, hybrid = false) {
 | unsupported_media_type | 415 | 不支持的文件格式 | 上传项失败原因 |
 | rate_limited / upload_slots_busy | 429 | 请求过于频繁 / 上传任务较多 | 上传自动退避；其他显示“请 N 秒后重试” |
 | url_blocked | 422 | 该地址不允许导入（内网/本机/非 http(s)） | URL 表单字段错误 |
-| url_fetch_failed | 422/502 | 网页抓取失败 | 显示 `details.reason` |
+| url_empty_content | 422 | 链接没有可解析的文件或网页正文 | 提示检查内容是否能公开读取 |
+| url_html_too_large | 413 | 网页响应超过部署上限 | 提示使用较小的网页或文件直链 |
+| url_fetch_failed | 502 | 链接抓取失败 | 显示安全提示，可重试 |
 | egress_not_authorized / endpoint_not_approved | 403/422 | 空间未授权调用该外部模型 | 链接到“模型与凭证 > 外发授权”（有权限时） |
 | credential_invalid | 422 | API Key 验证失败 | 凭证表单/列表显示 |
 | budget_exceeded | 429/422 | 图谱抽取超出预算 | 图谱页提示调整预算 |

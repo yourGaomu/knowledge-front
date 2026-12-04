@@ -68,6 +68,8 @@ export const qk = {
     users: (p?: object) => ['admin', 'users', p ?? {}] as const,
     endpoints: ['admin', 'endpoints'] as const,
     health: ['admin', 'health'] as const,
+    runtimeConfig: ['admin', 'runtime-config'] as const,
+    parser: ['admin', 'parser'] as const,
     audit: (p?: object) => ['admin', 'audit', p ?? {}] as const,
   },
 };

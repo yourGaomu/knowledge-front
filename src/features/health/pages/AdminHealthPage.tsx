@@ -1,11 +1,13 @@
-import { ReloadOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { CheckCircleOutlined, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
+  App as AntdApp,
   Button,
   Card,
   Col,
   Row,
+  Radio,
   Space,
   Spin,
   Statistic,
@@ -14,9 +16,9 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, qk } from '@/api';
-import type { ComponentName, HealthReport } from '@/api/types';
+import type { ComponentName, HealthReport, ParserSettings } from '@/api/types';
 import { ErrorState, PageHeader, StatusTag, TimeText } from '@/components';
 
 const COMPONENT_LABELS: Record<ComponentName, string> = {
@@ -32,12 +34,46 @@ const COMPONENT_LABELS: Record<ComponentName, string> = {
 };
 
 export default function AdminHealthPage() {
+  const { message } = AntdApp.useApp();
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [selectedParserMode, setSelectedParserMode] = useState<ParserSettings['active_mode']>();
+  const queryClient = useQueryClient();
 
   const healthQuery = useQuery({
     queryKey: qk.admin.health,
     queryFn: () => api.adminApi.health(),
     refetchInterval: autoRefresh ? 15_000 : false,
+  });
+
+  const parserQuery = useQuery({
+    queryKey: qk.admin.parser,
+    queryFn: () => api.adminApi.parser(),
+  });
+
+  useEffect(() => {
+    if (parserQuery.data) setSelectedParserMode(parserQuery.data.active_mode);
+  }, [parserQuery.data]);
+
+  const testParserMutation = useMutation({
+    mutationFn: (strategyId: ParserSettings['active_mode']) => api.adminApi.testParser(strategyId),
+    onSuccess: () => message.success('解析策略合成测试通过'),
+    onError: (error) => message.error(error instanceof Error ? error.message : '解析策略测试失败'),
+  });
+
+  const switchParserMutation = useMutation({
+    mutationFn: (strategyId: ParserSettings['active_mode']) => {
+      if (!parserQuery.data) throw new Error('解析策略配置尚未加载');
+      return api.adminApi.switchParser({
+        strategy_id: strategyId,
+        expected_version: parserQuery.data.settings_version,
+      });
+    },
+    onSuccess: async (data) => {
+      setSelectedParserMode(data.active_mode);
+      message.success('文档解析模式已切换');
+      await queryClient.invalidateQueries({ queryKey: qk.admin.parser });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '文档解析模式切换失败'),
   });
 
   if (healthQuery.isError) {
@@ -163,6 +199,70 @@ export default function AdminHealthPage() {
                   );
                 })}
               </Row>
+            </Card>
+
+            <Card
+              title="文档解析策略"
+              extra={
+                <Tag color={parserQuery.data?.active_mode === 'opensandbox_v1' ? 'blue' : 'green'}>
+                  当前：{parserQuery.data?.available_modes.find((m) => m.id === parserQuery.data.active_mode)?.display_name ?? '加载中'}
+                </Tag>
+              }
+            >
+              {parserQuery.isLoading ? (
+                <Spin />
+              ) : parserQuery.isError ? (
+                <Alert type="error" showIcon title="解析策略配置加载失败" />
+              ) : parserQuery.data ? (
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  <Alert
+                    type="info"
+                    showIcon
+                    title="切换只影响新建的文档解析尝试；正在执行的任务继续使用创建时的策略。"
+                  />
+                  <Radio.Group
+                    value={selectedParserMode ?? parserQuery.data.active_mode}
+                    onChange={(event) => setSelectedParserMode(event.target.value)}
+                  >
+                    <Space direction="vertical">
+                      {parserQuery.data.available_modes.map((mode) => (
+                        <Radio key={mode.id} value={mode.id} disabled={!mode.available}>
+                          <Space size={8}>
+                            <span>{mode.display_name}</span>
+                            <Tag color={mode.available ? 'success' : 'default'}>
+                              {mode.available ? '已配置' : '未配置'}
+                            </Tag>
+                          </Space>
+                        </Radio>
+                      ))}
+                    </Space>
+                  </Radio.Group>
+                  <Space>
+                    <Button
+                      icon={<ExperimentOutlined />}
+                      loading={testParserMutation.isPending}
+                      disabled={!selectedParserMode}
+                      onClick={() => {
+                        if (!selectedParserMode) return;
+                        testParserMutation.mutate(selectedParserMode);
+                      }}
+                    >
+                      测试选中策略
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<CheckCircleOutlined />}
+                      loading={switchParserMutation.isPending}
+                      disabled={!selectedParserMode || selectedParserMode === parserQuery.data.active_mode}
+                      onClick={() => {
+                        if (selectedParserMode) switchParserMutation.mutate(selectedParserMode);
+                      }}
+                    >
+                      保存解析模式
+                    </Button>
+                  </Space>
+                </Space>
+              ) : null}
             </Card>
 
             <Card title="Asynq 任务队列状态">

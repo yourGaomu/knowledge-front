@@ -7,10 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 # 依赖安装完成后再复制源码，方便构建缓存复用。
 COPY . ./
-# 容器部署固定为 real，经同源 Nginx 访问实际后端；不加入 Mock Worker 或源映射。
-RUN VITE_API_MODE=real npm run build \
-    && rm -f dist/mockServiceWorker.js \
-    && find dist -type f -name '*.map' -delete
+# 容器部署经同源 Nginx 访问实际后端；不保留源映射。
+RUN npm run build && find dist -type f -name '*.map' -delete
 
 # 非 root Nginx 运行阶段，仅包含静态文件和固定的同源反代规则。
 FROM nginxinc/nginx-unprivileged:1.28-alpine AS web

@@ -1,6 +1,6 @@
-import { ArrowRightOutlined, LockOutlined, MailOutlined, UserSwitchOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, LockOutlined, MailOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App as AntdApp, Button, Card, Divider, Form, Input, Space, Typography } from 'antd';
+import { Alert, App as AntdApp, Button, Card, Form, Input, Space, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, qk } from '@/api';
@@ -12,13 +12,6 @@ import { safeRedirect } from '@/utils/safeRedirect';
 interface LoginFormValues {
   email: string;
   password: string;
-}
-
-interface QuickMockAccount {
-  email: string;
-  password: string;
-  roleTag: string;
-  label: string;
 }
 
 export default function LoginPage() {
@@ -33,46 +26,6 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
-  const [mockAccounts, setMockAccounts] = useState<QuickMockAccount[]>([]);
-
-  useEffect(() => {
-    if (import.meta.env.VITE_API_MODE !== 'real') {
-      void import('@/mocks/seed').then(({ MOCK_DEFAULT_PASSWORD }) => {
-        setMockAccounts([
-          {
-            email: 'admin@example.com',
-            password: MOCK_DEFAULT_PASSWORD,
-            roleTag: 'PLATFORM ADMIN',
-            label: '平台管理员 + 研发 Owner',
-          },
-          {
-            email: 'owner@example.com',
-            password: MOCK_DEFAULT_PASSWORD,
-            roleTag: 'OWNER / ADMIN',
-            label: '人力 Owner + 研发 Admin',
-          },
-          {
-            email: 'editor@example.com',
-            password: MOCK_DEFAULT_PASSWORD,
-            roleTag: 'EDITOR',
-            label: '研发中心 Editor',
-          },
-          {
-            email: 'viewer@example.com',
-            password: MOCK_DEFAULT_PASSWORD,
-            roleTag: 'VIEWER',
-            label: '研发中心 Viewer',
-          },
-          {
-            email: 'nospace@example.com',
-            password: MOCK_DEFAULT_PASSWORD,
-            roleTag: 'NO SPACE',
-            label: '无空间测试账号',
-          },
-        ]);
-      });
-    }
-  }, []);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -104,7 +57,7 @@ export default function LoginPage() {
     }
   };
 
-  const showPasswordReset = caps ? caps.features.password_reset : import.meta.env.VITE_API_MODE !== 'real';
+  const showPasswordReset = Boolean(caps?.features.password_reset);
 
   return (
     <Card styles={{ body: { padding: 0 } }}>
@@ -178,38 +131,6 @@ export default function LoginPage() {
               </Link>
             )}
           </div>
-
-          {import.meta.env.VITE_API_MODE !== 'real' && mockAccounts.length > 0 && (
-            <div>
-              <Divider style={{ margin: '4px 0 12px', fontSize: 12 }} plain>
-                <Space size={4}>
-                  <UserSwitchOutlined />
-                  <span className="mk-mono">QUICK SWITCH (MOCK)</span>
-                </Space>
-              </Divider>
-              <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                {mockAccounts.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    className="mk-mock-role-chip"
-                    onClick={() => {
-                      form.setFieldsValue({ email: acc.email, password: acc.password });
-                      message.info(`已填入：${acc.email}`);
-                    }}
-                  >
-                    <span style={{ fontSize: 12 }}>
-                      <strong className="mk-mono">{acc.email}</strong>
-                      <span style={{ color: '#5a5a5a', marginLeft: 6 }}>{acc.label}</span>
-                    </span>
-                    <span className="mk-inv-tag" style={{ fontSize: 10 }}>
-                      {acc.roleTag}
-                    </span>
-                  </button>
-                ))}
-              </Space>
-            </div>
-          )}
         </Space>
       </div>
     </Card>

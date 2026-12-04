@@ -1,40 +1,37 @@
-# MyAI Knowledge 管理端（front）
+# MyAI Knowledge 管理控制台前端
 
-本目录是 MyAI Knowledge 独立管理 Web UI。**所有实施依据见 [docs/](docs/README.md)**。
+企业级多空间多知识库 RAG 管理控制台与只读 MCP 客户端配置门户，基于 React 19、TypeScript、Vite、Ant Design 6 与 TanStack Query 构建，直连后端 `/api/v1` 接口。
 
-- 接力实施者请先读 [docs/README.md](docs/README.md) 的「接力规则」，再按 [docs/04-tasks.md](docs/04-tasks.md) 的当前进度继续。
-- 技术栈：React 19 + TypeScript + Vite + Ant Design + TanStack Query + Zustand + MSW（详见 [docs/01-architecture.md](docs/01-architecture.md)）。
-- 运行模式：`mock`（全部模拟）/ `hybrid`（文档入库走现有 Go 开发接口，其余模拟）/ `real`（全部走目标接口）。
+## 启动前准备
 
-## 安装与运行
+1. 确保后端 Go 服务已启动（默认监听 `http://127.0.0.1:8091`），或在 `front/.env.local` 中配置：
 
-```powershell
-cd d:\Go_All\myai-knowledge\front
+```dotenv
+API_TARGET=http://127.0.0.1:8091
+VITE_MCP_PUBLIC_URL=https://knowledge.example.internal/mcp
+```
+
+2. 安装依赖并启动开发服务器：
+
+```bash
 npm install
+npm run dev
 ```
 
-复制 `.env.example` 为 `.env.local`（`hybrid` 联调时另配 `.env.hybrid.local` 并填入与 `back` 一致的 `KNOWLEDGE_TEST_TOKEN`）。
+开发服务器默认运行在 `http://127.0.0.1:5173`，通过 Vite 代理将 `/api` 与 `/healthz` 转发到 `API_TARGET`。
 
-```powershell
-# 1. Mock 模式开发（默认 http://127.0.0.1:5173）
-npm run dev
+## 常用脚本
 
-# 2. Hybrid 模式开发（文档接口走 127.0.0.1:8091 Go 开发后端，其余走 MSW）
-npm run dev:hybrid
+- `npm run dev`：启动本地开发服务器
+- `npm run build`：执行 TypeScript 类型检查与生产构建
+- `npm run lint`：运行 ESLint 代码规范检查
+- `npm run typecheck`：运行 TypeScript 类型检查（无输出）
+- `npm run test`：运行 Vitest 单元测试
+- `npm run e2e`：运行 Playwright 端到端测试
 
-# 3. Real 模式开发（已接通登录、首位 Owner 激活、成员与邀请）
-$env:VITE_API_MODE = 'real'
-npm run dev
+## 文档导航
 
-# 4. 质量门禁
-npm run lint
-npm run typecheck
-npm run test
-npm run build
-```
-
-> 说明：不要手动修改 `public/mockServiceWorker.js`，需要更新时运行 `npm run msw:init`。
-
-## 容器部署
-
-前端镜像使用本目录的 [Dockerfile](Dockerfile) 和 [Nginx 配置](deploy/nginx.conf)。它只发布静态资源，并将正式 REST 请求代理到共享网络中的 Go 服务；完整编排从 `back/` 启动，见[仓库部署说明](../README.md#docker-compose-启动)。
+- [接力规则与运行模式](docs/README.md)
+- [REST API 契约](docs/02-api-contract.md)
+- [前端路由、页面与状态流](docs/03-pages.md)
+- [前端任务清单与交接记录](docs/04-tasks.md)

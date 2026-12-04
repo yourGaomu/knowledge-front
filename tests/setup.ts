@@ -1,8 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, vi } from 'vitest';
-import { resetMockDb } from '@/mocks/db';
-import { server } from '@/mocks/node';
+import { afterEach, vi } from 'vitest';
 import { useSessionStore } from '@/stores/session';
 
 if (typeof window !== 'undefined' && !window.matchMedia) {
@@ -29,22 +27,12 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   };
 }
 
-beforeAll(() => {
-  server.listen({ onUnhandledRequest: 'bypass' });
-});
-
 afterEach(() => {
   cleanup();
-  server.resetHandlers();
-  resetMockDb();
   useSessionStore.setState({
     user: null,
     memberships: [],
     csrfToken: undefined,
     hydrated: false,
   });
-});
-
-afterAll(() => {
-  server.close();
 });

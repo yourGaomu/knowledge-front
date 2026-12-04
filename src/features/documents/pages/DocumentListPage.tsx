@@ -29,7 +29,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { api, ApiError, apiMode, qk } from '@/api';
+import { api, ApiError, qk } from '@/api';
 import type {
   DocumentSummary,
   FileFormat,
@@ -169,7 +169,7 @@ export default function DocumentListPage() {
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
       return items.some((d) =>
-        documentNeedsPolling(d, apiMode === 'hybrid' || !caps?.features.search),
+        documentNeedsPolling(d, !caps?.features.search),
       )
         ? 3000
         : false;
@@ -365,11 +365,6 @@ export default function DocumentListPage() {
                 <StatusTag
                   kind="publish"
                   value={latest.publish_state}
-                  hybridPending={
-                    apiMode === 'hybrid' &&
-                    latest.processing_status === 'completed' &&
-                    latest.publish_state === 'pending'
-                  }
                 />
               )}
             </Space>
@@ -431,7 +426,7 @@ export default function DocumentListPage() {
             详情
           </Button>
           {!doc.withdrawn && doc.latest_version.publish_state !== 'superseded' && (doc.latest_version.processing_status === 'failed' ||
-            (apiMode === 'real' && doc.latest_version.processing_status === 'cancelled')) &&
+            doc.latest_version.processing_status === 'cancelled') &&
             can('doc.retry') &&
             !isArchived && (
               <Button
@@ -449,7 +444,7 @@ export default function DocumentListPage() {
             menu={{
               items: [
                 ...(can('doc.new_version') && caps?.features.versions && !isArchived && !doc.withdrawn &&
-                (apiMode !== 'real' || !versionUploadInFlight(doc.latest_version))
+                !versionUploadInFlight(doc.latest_version)
                   ? [
                       {
                         key: 'newver',
@@ -471,7 +466,7 @@ export default function DocumentListPage() {
                     ]
                   : []),
                 ...(doc.withdrawn && !isArchived && doc.restore_state !== 'pending' && can('doc.restore') && caps?.features.restore &&
-                (apiMode !== 'real' || (kb?.channels.bm25 && !kb.channels.vector))
+                Boolean(kb?.channels.bm25 && !kb.channels.vector)
                   ? [
                       {
                         key: 'restore',
@@ -634,7 +629,7 @@ export default function DocumentListPage() {
                   {
                     key: 'url',
                     icon: <LinkOutlined />,
-                    label: '导入公开网页 URL',
+                    label: t.urlImport.menu,
                     disabled: !caps?.features.url_import,
                     onClick: () => {
                       setImportTab('url');
@@ -756,7 +751,7 @@ export default function DocumentListPage() {
             batchReparseEnabled
               ? {
                   selectedRowKeys,
-                  getCheckboxProps: (doc) => ({ disabled: !doc.current_version || Boolean(doc.withdrawn) || (apiMode === 'real' && versionUploadInFlight(doc.latest_version)) }),
+                  getCheckboxProps: (doc) => ({ disabled: !doc.current_version || Boolean(doc.withdrawn) || versionUploadInFlight(doc.latest_version) }),
                   onChange: (keys) => {
                     setSelectedRowKeys(keys.slice(0, batchLimit).map(String));
                     if (keys.length > batchLimit) message.warning(t.documentBatch.limit(batchLimit));

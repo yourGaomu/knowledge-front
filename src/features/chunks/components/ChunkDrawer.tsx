@@ -19,7 +19,7 @@ import {
 } from 'antd';
 import { diffWordsWithSpace } from 'diff';
 import { useEffect, useState } from 'react';
-import { api, ApiError, apiMode, qk } from '@/api';
+import { api, ApiError, qk } from '@/api';
 import { usePermission } from '@/hooks/usePermission';
 import { t } from '@/locales/zh-CN';
 import type { Chunk, DisableReason } from '@/api/types';
@@ -165,7 +165,7 @@ export function ChunkDrawer({
         expected_revision: activeDraft?.revision ?? chunk!.revision,
       }),
     onSuccess: (updated) => {
-      message.success(apiMode === 'real' ? t.chunkChange.saved : '已保存修订版本，正在同步关键词/向量索引与图谱证据');
+      message.success(t.chunkChange.saved);
       setDraft(undefined);
       setShowDiff(false);
       setEditReason('');
@@ -190,7 +190,7 @@ export function ChunkDrawer({
     onSuccess: (updated) => {
       setDisableModalOpen(false);
       setDisableNote('');
-      message.success(apiMode === 'real' ? t.chunkChange.disabled : '切片已停用，将在索引刷新后退出在线召回');
+      message.success(t.chunkChange.disabled);
       invalidateChunk(updated);
     },
     onError: (err) => message.error(err instanceof Error ? err.message : '停用失败'),

@@ -15,8 +15,7 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { api, apiMode, qk } from '@/api';
+import { api, qk } from '@/api';
 import type { AdminSpace } from '@/api/types';
 import {
   CursorPagination,
@@ -142,11 +141,7 @@ export default function AdminSpacesPage() {
       render: (_, r) => (
         <Space direction="vertical" size={2}>
           <Space size={6}>
-            {r.status === 'active' && apiMode !== 'real' ? (
-              <Link to={`/s/${r.id}/overview`}><Typography.Text strong>{r.name}</Typography.Text></Link>
-            ) : (
-              <Typography.Text strong>{r.name}</Typography.Text>
-            )}
+            <Typography.Text strong>{r.name}</Typography.Text>
             <IdCopy value={r.id} />
           </Space>
           {r.description && (
@@ -214,39 +209,35 @@ export default function AdminSpacesPage() {
       width: 170,
       render: (v: string) => <TimeText value={v} />,
     },
-    ...(apiMode === 'real'
-      ? []
-      : [
-          {
-            title: '操作',
-            key: 'actions',
-            width: 100,
-            render: (_: unknown, r: AdminSpace) => (
-              <Button
-                type="link"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => {
-                  setEditingSpace(r);
-                  editForm.setFieldsValue({
-                    name: r.name,
-                    description: r.description ?? '',
-                    status: r.status === 'archived' ? 'archived' : 'active',
-                  });
-                }}
-              >
-                编辑
-              </Button>
-            ),
-          },
-        ]),
+    {
+      title: '操作',
+      key: 'actions',
+      width: 100,
+      render: (_: unknown, r: AdminSpace) => (
+        <Button
+          type="link"
+          size="small"
+          icon={<EditOutlined />}
+          onClick={() => {
+            setEditingSpace(r);
+            editForm.setFieldsValue({
+              name: r.name,
+              description: r.description ?? '',
+              status: r.status === 'archived' ? 'archived' : 'active',
+            });
+          }}
+        >
+          编辑
+        </Button>
+      ),
+    },
   ];
 
   return (
     <div>
       <PageHeader
         title="全平台工作空间管理"
-        subtitle={apiMode === 'real' ? '创建工作空间并指派首位 Owner。' : '创建、归档工作空间并指派初始 Owner。'}
+        subtitle="创建、编辑及归档工作空间，并指派首位 Owner。"
         extra={
           <Button
             type="primary"

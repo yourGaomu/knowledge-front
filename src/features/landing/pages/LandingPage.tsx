@@ -1,9 +1,12 @@
 import {
   ArrowRightOutlined,
+  CloudServerOutlined,
   CopyOutlined,
   DownOutlined,
+  LockOutlined,
   PlayCircleFilled,
   ReloadOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { App as AntdApp, Col, Row, Space, Typography } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -228,6 +231,7 @@ export default function LandingPage() {
       {/* Band 1: Hero with grainy pastel sky top */}
       <section className="ts-hero">
         <div className="ts-hero-sky" aria-hidden="true" />
+        <div className="ts-hero-grid" aria-hidden="true" />
         <div className="ts-hero-grain" aria-hidden="true" />
 
         <div className="ts-vertical-b64" aria-hidden="true">
@@ -235,64 +239,53 @@ export default function LandingPage() {
         </div>
 
         <div className="ts-container" style={{ position: 'relative', zIndex: 2 }}>
-          <div className="mk-os-window ts-hero-window">
-            <div className="mk-os-titlebar">
-              <span>2026 • MyAI Knowledge V1</span>
-              <span className="mk-os-titlebar-stripes" />
-              <span>■</span>
-            </div>
-            <div
-              style={{
-                background: '#dedede',
-                padding: '12px 16px',
-                textAlign: 'center',
-                fontFamily: 'var(--mk-font-mono)',
-                fontSize: 12.5,
-              }}
-            >
-              <div>独立企业知识底座与只读 MCP 服务上线</div>
-              <a
-                href="#mcp"
-                style={{
-                  display: 'inline-block',
-                  marginTop: 6,
-                  color: '#1e1e1e',
-                  textDecoration: 'underline',
-                }}
-              >
-                View MCP specification
+          <div className="ts-hero-pill-wrap">
+            <div className="ts-hero-pill">
+              <span className="mk-status-pulse is-green" />
+              <span className="ts-hero-pill-badge">V1 独立知识底座</span>
+              <span className="ts-hero-pill-text">多格式结构化解析 · 只读 MCP 协议</span>
+              <a href="#mcp" className="ts-hero-pill-link">
+                查看协议 <ArrowRightOutlined />
               </a>
             </div>
-          </div>
-
-          <div className="ts-eyebrow">
-            Introducing MyAI Knowledge .......................... 超越聊天壳的可信检索底座
           </div>
 
           <div className="ts-hero-title-wrap">
             <h1 className="ts-display-h1">
-              独立企业知识底座；
+              独立企业知识底座
               <br />
               让每一次 AI 检索
-              <br />
-              像代码一样可靠
+              <span className="ts-h1-accent">像代码一样可靠</span>
             </h1>
 
-            <div>
-              <Link to={user ? '/workspace' : '/login'} className="ts-hero-float-cta">
+            <p className="ts-hero-subtitle">
+              剥离黑盒聊天壳，专注多格式文档解析定位、单切片精修与紧急撤下、受限库权限隔离，通过只读 MCP 向 MyAI 与任意 Agent 安全供数。
+            </p>
+
+            <div className="ts-hero-actions">
+              <Link to={user ? '/workspace' : '/login'} className="ts-hero-primary-cta">
                 <span>{user ? '打开知识管理控制台' : '登录管理控制台'}</span>
-                <PlayCircleFilled />
+                <PlayCircleFilled style={{ color: '#f386a1' }} />
               </Link>
+              <a href="#os" className="ts-hero-secondary-cta">
+                <span>观看真实场景演示</span>
+                <DownOutlined style={{ fontSize: 12 }} />
+              </a>
             </div>
 
-            <Space size={12} wrap style={{ marginTop: 28, justifyContent: 'center' }}>
-              <a href="#os" className="ts-secondary-btn">
-                观看真实场景演示
-              </a>
-              <Link to={user ? '/workspace' : '/login'} className="ts-secondary-btn">
-                体验多空间工作台 <ArrowRightOutlined />
-              </Link>
-            </Space>
+            <div className="ts-hero-strip">
+              {[
+                ['原文精确坐标', 'PDF 页码、表格行号与章节路径如实还原'],
+                ['秒级精修与撤下', '单切片修订即时生效，错漏一键退出检索'],
+                ['受限库按人隔离', '空间隔离、预览与原件下载权限分离'],
+                ['只读 MCP 供数', '5 个受控检索工具，杜绝外部越权写入'],
+              ].map(([title, desc]) => (
+                <div key={title} className="ts-hero-strip-card">
+                  <strong>{title}</strong>
+                  <span>{desc}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -570,21 +563,32 @@ func fuseRRF(lists [][]Hit) []Fused {
         </section>
       </div>
 
-      {/* Band 5: Emerald Green MCP & Security Showcase (#03aa5c) */}
+      {/* Band 5: Clean Mint-Tint MCP & Security Workbench */}
       <section id="mcp" className="ts-green-band">
         <div className="ts-container">
           <Reveal>
-            <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-              <span className="mk-inv-tag">MyAI Knowledge • MCP Workbench</span>
-              <span className="mk-mono" style={{ fontSize: 12.5 }}>
-                Streamable HTTP · Read-Only · Per-Token Scope
-              </span>
+            <div className="ts-mcp-header">
+              <div>
+                <div className="ts-mcp-badge-row">
+                  <span className="ts-mcp-badge">
+                    <span className="mk-status-pulse is-green" />
+                    MCP • STREAMABLE HTTP
+                  </span>
+                  <span className="mk-mono" style={{ fontSize: 12, color: '#5a5a5a' }}>
+                    Read-Only · Per-Token Scope
+                  </span>
+                </div>
+                <h2 className="ts-mcp-title">只读 MCP 接入与安全边界</h2>
+                <p className="ts-mcp-subtitle">
+                  管理与消费严格解耦，外部 AI 客户端仅能通过受控令牌调用 5 个只读知识工具。
+                </p>
+              </div>
             </div>
 
-            <Row gutter={[28, 28]} align="stretch">
-              <Col xs={24} lg={14}>
-                <div className="ts-green-showcase-card" style={{ height: '100%' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <Row gutter={[24, 24]} align="stretch">
+              <Col xs={24} lg={15}>
+                <div className="ts-green-showcase-card">
+                  <div className="ts-mcp-card-topbar">
                     <span className="mk-inv-tag">交互式只读 MCP 工具规范</span>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
@@ -604,93 +608,93 @@ func fuseRRF(lists [][]Hit) []Fused {
                     </div>
                   </div>
 
-                  <Row gutter={[14, 14]}>
-                    <Col xs={24} md={10}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {MCP_TOOLS.map((tool, idx) => (
-                          <button
-                            key={tool.name}
-                            type="button"
-                            className={`ts-mcp-tool-row${selectedToolIdx === idx ? ' is-active' : ''}`}
-                            onClick={() => {
-                              setSelectedToolIdx(idx);
-                              setMcpView('tool');
-                            }}
-                          >
-                            <div className="mk-mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                              {tool.name}
-                            </div>
-                            <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 3 }}>
-                              {tool.desc}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </Col>
-
-                    <Col xs={24} md={14}>
-                      <div className="mk-os-window" style={{ height: '100%' }}>
-                        <div className="mk-os-titlebar">
-                          <span>{mcpView === 'config' ? 'mcp.json' : `${activeTool.name}.json`}</span>
-                          <span className="mk-os-titlebar-stripes" />
-                          <button
-                            type="button"
-                            className="ts-os-mini-btn"
-                            style={{ width: 'auto', padding: '0 6px' }}
-                            onClick={() => void copyCode(activeMcpCode)}
-                          >
-                            <CopyOutlined /> 复制
-                          </button>
-                        </div>
-                        <pre
-                          key={`${mcpView}-${activeTool.name}`}
-                          className="mk-mono mk-page-enter"
-                          style={{
-                            margin: 0,
-                            padding: 16,
-                            fontSize: 12,
-                            lineHeight: 1.6,
-                            background: '#1e1e1e',
-                            color: '#fefefe',
-                            minHeight: 270,
-                            overflowX: 'auto',
+                  <div className="ts-mcp-workbench-grid">
+                    <div className="ts-mcp-tool-list">
+                      {MCP_TOOLS.map((tool, idx) => (
+                        <button
+                          key={tool.name}
+                          type="button"
+                          className={`ts-mcp-tool-row${selectedToolIdx === idx ? ' is-active' : ''}`}
+                          onClick={() => {
+                            setSelectedToolIdx(idx);
+                            setMcpView('tool');
                           }}
                         >
-                          {activeMcpCode}
-                        </pre>
+                          <div className="ts-mcp-tool-head">
+                            <span className="ts-mcp-tool-idx">0{idx + 1}</span>
+                            <span className="mk-mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                              {tool.name}
+                            </span>
+                          </div>
+                          <div className="ts-mcp-tool-desc">{tool.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mk-os-window ts-mcp-code-window">
+                      <div className="mk-os-titlebar">
+                        <span>{mcpView === 'config' ? 'mcp.json' : `${activeTool.name}.json`}</span>
+                        <span className="mk-os-titlebar-stripes" />
+                        <button
+                          type="button"
+                          className="ts-os-mini-btn"
+                          style={{ width: 'auto', padding: '0 8px' }}
+                          onClick={() => void copyCode(activeMcpCode)}
+                        >
+                          <CopyOutlined /> 复制
+                        </button>
                       </div>
-                    </Col>
-                  </Row>
+                      <pre
+                        key={`${mcpView}-${activeTool.name}`}
+                        className="mk-mono mk-page-enter ts-mcp-code-pre"
+                      >
+                        {activeMcpCode}
+                      </pre>
+                      <div className="ts-mcp-code-footer">
+                        <span>READ-ONLY WHITELIST</span>
+                        <span>
+                          {mcpView === 'config' ? 'Streamable HTTP Endpoint' : `Tool #0${selectedToolIdx + 1}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </Col>
 
-              <Col xs={24} lg={10}>
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 22, height: '100%' }}>
+              <Col xs={24} lg={9}>
+                <div className="ts-mcp-feature-col">
                   {[
-                    [
-                      'Parser Isolation',
-                      'Python gRPC 轻/重队列严格隔离',
-                      'PDF OCR 与传统办公格式提取在无业务数据库凭证的沙箱节点执行，单文件损坏不影响主服务可用性。',
-                    ],
-                    [
-                      'BYOK & Egress Boundary',
-                      '外发默认关闭 + SSRF 白名单',
-                      '所有外发端点由平台登记且固定解析后 IP；空间开启云端模型前需二次确认发送数据清单，API Key 全程密文存储。',
-                    ],
-                    [
-                      'Console Governance',
-                      '统一工作台直达管理与审计',
-                      '空间管理、文档版本、批次重试、切片人工修订与脱敏审计日志共处一套 Retro OS 控制界面。',
-                    ],
-                  ].map(([tag, title, desc]) => (
-                    <div key={tag} className="ts-rule-col">
-                      <div className="mk-inv-tag" style={{ marginBottom: 8 }}>
-                        {tag}
+                    {
+                      tag: 'Parser Isolation',
+                      title: 'Python gRPC 轻/重队列严格隔离',
+                      desc: 'PDF OCR 与传统办公格式提取在无业务数据库凭证的沙箱节点执行，单文件损坏不影响主服务可用性。',
+                      icon: <CloudServerOutlined />,
+                      accent: 'is-green',
+                    },
+                    {
+                      tag: 'BYOK & Egress Boundary',
+                      title: '外发默认关闭 + SSRF 白名单',
+                      desc: '所有外发端点由平台登记且固定解析后 IP；空间开启云端模型前需二次确认发送数据清单，API Key 全程密文存储。',
+                      icon: <LockOutlined />,
+                      accent: 'is-pink',
+                    },
+                    {
+                      tag: 'Console Governance',
+                      title: '统一工作台直达管理与审计',
+                      desc: '空间管理、文档版本、批次重试、切片人工修订与脱敏审计日志共处一套 Retro OS 控制界面。',
+                      icon: <SafetyCertificateOutlined />,
+                      accent: 'is-dark',
+                    },
+                  ].map((item) => (
+                    <div key={item.tag} className={`ts-mcp-feature-card ${item.accent}`}>
+                      <div className="ts-mcp-feature-top">
+                        <span className="mk-inv-tag">{item.tag}</span>
+                        <span className="ts-mcp-feature-icon">
+                          {item.icon}
+                        </span>
                       </div>
-                      <h3 style={{ margin: '0 0 6px', fontSize: 23, fontWeight: 600 }}>{title}</h3>
-                      <Typography.Text style={{ fontSize: 14.5, lineHeight: 1.6 }}>
-                        {desc}
-                      </Typography.Text>
+                      <h3>{item.title}</h3>
+                      <p>{item.desc}</p>
                     </div>
                   ))}
                 </div>

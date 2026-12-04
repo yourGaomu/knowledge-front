@@ -32,7 +32,7 @@ import {
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, ApiError, apiMode, qk } from '@/api';
+import { api, ApiError, qk } from '@/api';
 import type { Chunk, MetadataValue, Stage, VersionSummary } from '@/api/types';
 import {
   Can,
@@ -55,6 +55,8 @@ import { useCurrentKb } from '@/hooks/useCurrentKb';
 import { usePermission } from '@/hooks/usePermission';
 import { useUrlState } from '@/hooks/useUrlState';
 import { t } from '@/locales/zh-CN';
+import { validateUploadFile } from '@/utils/file';
+import { newUploadId } from '@/utils/uploadId';
 import { formatBytes, formatDurationMs } from '@/utils/format';
 import { documentNeedsPolling, isProcessingTerminal, versionNeedsPolling, versionUploadInFlight } from '@/utils/status';
 
@@ -286,7 +288,10 @@ export default function DocumentDetailPage() {
       api.documentsApi.uploadNewVersion(spaceId, kbId, docId, {
         file,
         acknowledgeManualChanges: ack,
-        idempotencyKey: crypto.randomUUID(),
+        resumable: caps?.upload.resumable && caps.upload.part_bytes && caps.upload.parallel_parts
+          ? { part_bytes: caps.upload.part_bytes, parallel_parts: caps.upload.parallel_parts }
+          : undefined,
+        idempotencyKey: caps?.upload.resumable ? undefined : newUploadId(),
       }),
     onSuccess: (ver) => {
       setUploadNewVerOpen(false);
@@ -430,7 +435,7 @@ export default function DocumentDetailPage() {
     : '';
   const uploadingReplacement = versionUploadInFlight(doc.latest_version);
   const showGraphTab = Boolean(caps?.features.graph);
-  const showMetadataForm = apiMode !== 'real' || Boolean(caps?.features.metadata_schema);
+  const showMetadataForm = Boolean(caps?.features.metadata_schema);
   const showMetadataTab = showMetadataForm || doc.tags.length > 0;
   const visibleTabKeys = [
     'chunks',
@@ -487,7 +492,7 @@ export default function DocumentDetailPage() {
               </Button>
             )}
             <Can perm="doc.new_version" feature="versions">
-              <Button icon={<UploadOutlined />} disabled={Boolean(doc.withdrawn || kb?.status === 'archived' || (apiMode === 'real' && uploadingReplacement))} onClick={() => setUploadNewVerOpen(true)}>
+              <Button icon={<UploadOutlined />} disabled={Boolean(doc.withdrawn || kb?.status === 'archived' || uploadingReplacement)} onClick={() => setUploadNewVerOpen(true)}>
                 上传新版
               </Button>
             </Can>
@@ -495,7 +500,7 @@ export default function DocumentDetailPage() {
               <Button
                 icon={<ReloadOutlined />}
                 loading={reparseMutation.isPending}
-                disabled={Boolean(!doc.current_version || doc.withdrawn || kb?.status === 'archived' || (apiMode === 'real' && uploadingReplacement))}
+                disabled={Boolean(!doc.current_version || doc.withdrawn || kb?.status === 'archived' || uploadingReplacement)}
                 onClick={() => {
                   if (hasManualChanges) {
                     setManualAckAction('reparse');
@@ -541,19 +546,11 @@ export default function DocumentDetailPage() {
           description={t.documentLifecycle.withdrawnDescription(doc.withdrawn.reason)}
           action={
             <Can perm="doc.restore" feature="restore">
-              <Button size="small" type="primary" disabled={restorePending || kb?.status === 'archived' || (apiMode === 'real' && (!kb?.channels.bm25 || kb?.channels.vector))} loading={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
+              <Button size="small" type="primary" disabled={restorePending || kb?.status === 'archived' || !kb?.channels.bm25 || kb?.channels.vector} loading={restoreMutation.isPending} onClick={() => restoreMutation.mutate()}>
                 {t.documentLifecycle.restoreAction}
               </Button>
             </Can>
           }
-        />
-      )}
-
-      {apiMode === 'hybrid' && (
-        <Alert
-          type="info"
-          showIcon
-          title="Hybrid 模式：版本列表收集自开发接口，若文档版本超过 500 条历史记录可能不完整。"
         />
       )}
 
@@ -619,7 +616,7 @@ export default function DocumentDetailPage() {
                   ) : chunkItems.length > 200 ? (
                     <VirtualChunkList
                       chunks={chunkItems}
-                      onSelectChunk={apiMode === 'hybrid' ? undefined : (c) => setUrlChunk(c.id)}
+                      onSelectChunk={(c) => setUrlChunk(c.id)}
                       onOpenPreview={(c) =>
                         setPreviewState({ open: true, versionId: c.version_id, locator: c.locator })
                       }
@@ -693,11 +690,9 @@ export default function DocumentDetailPage() {
                           width: 140,
                           render: (_, c) => (
                             <Space size={4}>
-                              {apiMode !== 'hybrid' && (
-                                <Button size="small" onClick={() => setUrlChunk(c.id)}>
-                                  查看/编辑
-                                </Button>
-                              )}
+                              <Button size="small" onClick={() => setUrlChunk(c.id)}>
+                                查看/编辑
+                              </Button>
                               <Button
                                 size="small"
                                 icon={<EyeOutlined />}
@@ -810,8 +805,8 @@ export default function DocumentDetailPage() {
                           >
                             时间线
                           </Button>
-                          {!doc.withdrawn && v.publish_state !== 'superseded' && (apiMode !== 'real' || v.id === doc.latest_version.id) && (v.processing_status === 'failed' ||
-                            (apiMode === 'real' && v.processing_status === 'cancelled')) &&
+                          {!doc.withdrawn && v.publish_state !== 'superseded' && v.id === doc.latest_version.id && (v.processing_status === 'failed' ||
+                            v.processing_status === 'cancelled') &&
                             can('doc.retry') && (
                               <Button
                                 size="small"
@@ -844,8 +839,8 @@ export default function DocumentDetailPage() {
                         label: `v${v.number} · ${v.filename}`,
                       }))}
                     />
-                    {!doc.withdrawn && activeVersion?.publish_state !== 'superseded' && (apiMode !== 'real' || activeVersion?.id === doc.latest_version.id) && (activeVersion?.processing_status === 'failed' ||
-                      (apiMode === 'real' && activeVersion?.processing_status === 'cancelled')) &&
+                    {!doc.withdrawn && activeVersion?.publish_state !== 'superseded' && activeVersion?.id === doc.latest_version.id && (activeVersion?.processing_status === 'failed' ||
+                      activeVersion?.processing_status === 'cancelled') &&
                       can('doc.retry') && (
                         <Button
                           type="primary"
@@ -1109,7 +1104,7 @@ export default function DocumentDetailPage() {
         }}
         okText="提交新版"
         okButtonProps={{
-          disabled: !newVerFile,
+          disabled: !caps || !newVerFile,
           loading: uploadNewVersionMutation.isPending,
         }}
         onOk={() => {
@@ -1126,11 +1121,19 @@ export default function DocumentDetailPage() {
           <Alert
             type="info"
             showIcon
-            title={apiMode === 'real' ? t.documentLifecycle.replacementBM25 : t.documentLifecycle.replacementAll}
+            title={t.documentLifecycle.replacementBM25}
           />
+          {caps?.upload.resumable && <Typography.Text type="secondary">{t.documentUpload.resumeHelp}</Typography.Text>}
           <Upload
+            disabled={!caps || uploadNewVersionMutation.isPending}
             maxCount={1}
             beforeUpload={(file) => {
+              if (!caps) return Upload.LIST_IGNORE;
+              const result = validateUploadFile(file, caps.upload);
+              if (!result.valid) {
+                message.error(result.reason);
+                return Upload.LIST_IGNORE;
+              }
               setNewVerFile(file);
               return false;
             }}
@@ -1163,7 +1166,7 @@ export default function DocumentDetailPage() {
       />
 
       <ChunkDrawer
-        open={apiMode !== 'hybrid' && Boolean(urlChunk)}
+        open={Boolean(urlChunk)}
         spaceId={spaceId}
         kbId={kbId}
         chunkId={urlChunk || null}

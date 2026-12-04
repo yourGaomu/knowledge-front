@@ -23,7 +23,7 @@ import {
 } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, apiMode, qk } from '@/api';
+import { api, qk } from '@/api';
 import type { MetadataFilter, SearchHit, SearchRequest, SearchResponse } from '@/api/types';
 import { ErrorState, LocatorBadge, MetadataFilterBuilder, PageHeader } from '@/components';
 import { ChunkDrawer } from '@/features/chunks/components/ChunkDrawer';
@@ -32,8 +32,6 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import { useCurrentSpace } from '@/hooks/useCurrentSpace';
 import { t } from '@/locales/zh-CN';
 import { formatDurationMs } from '@/utils/format';
-
-const bm25Only = apiMode === 'real';
 
 function renderHighlightedText(text: string, highlights: Array<[number, number]>): ReactNode {
   if (!highlights || highlights.length === 0) {
@@ -76,6 +74,7 @@ export default function SearchDebugPage() {
 function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: string }) {
   const { message } = AntdApp.useApp();
   const { data: caps } = useCapabilities();
+  const bm25Only = !caps?.features.rerank && !caps?.features.graph;
 
   const [selectedKbs, setSelectedKbs] = useState<string[]>(routeKbId ? [routeKbId] : []);
   const [queryText, setQueryText] = useState('');
@@ -127,7 +126,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
           kb.access.can_read_content &&
           (!bm25Only || (kb.status === 'active' && kb.channels.bm25 && !kb.channels.vector)),
       ),
-    [kbsQuery.data?.items, routeKbId, routeKbQuery.data],
+    [kbsQuery.data?.items, routeKbId, routeKbQuery.data, bm25Only],
   );
 
   useEffect(() => {

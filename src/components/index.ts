@@ -2,7 +2,6 @@ export { BrandMark } from './brand/BrandMark';
 export { Can, DisabledWithTip } from './auth/Can';
 export { StatusTag } from './status/StatusTag';
 export { PageHeader } from './layout/PageHeader';
-export { HybridModeBanner } from './layout/HybridModeBanner';
 export { ConfirmDangerModal } from './modal/ConfirmDangerModal';
 export { SecretRevealModal } from './modal/SecretRevealModal';
 export { LocatorBadge } from './common/LocatorBadge';

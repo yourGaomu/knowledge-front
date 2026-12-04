@@ -5,6 +5,7 @@ import {
   GlobalOutlined,
   HeartOutlined,
   HomeOutlined,
+  SettingOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { Breadcrumb, Button, Layout, Menu, Space } from 'antd';
@@ -19,6 +20,7 @@ const ADMIN_ROUTE_LABELS: Record<string, string> = {
   '/admin/spaces': t.nav.adminSpaces,
   '/admin/users': t.nav.adminUsers,
   '/admin/endpoints': t.nav.adminEndpoints,
+  '/admin/runtime-config': t.nav.adminRuntimeConfig,
   '/admin/health': t.nav.adminHealth,
   '/admin/audit': t.nav.adminAudit,
 };
@@ -31,6 +33,7 @@ export function AdminLayout() {
     { key: '/admin/spaces', icon: <CloudServerOutlined />, label: t.nav.adminSpaces },
     { key: '/admin/users', icon: <UserOutlined />, label: t.nav.adminUsers },
     { key: '/admin/endpoints', icon: <ApiOutlined />, label: t.nav.adminEndpoints },
+    { key: '/admin/runtime-config', icon: <SettingOutlined />, label: t.nav.adminRuntimeConfig },
     { key: '/admin/health', icon: <HeartOutlined />, label: t.nav.adminHealth },
     { key: '/admin/audit', icon: <AuditOutlined />, label: t.nav.adminAudit },
   ];

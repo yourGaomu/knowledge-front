@@ -1,22 +1,6 @@
-import {
-  hybridSystemApi,
-  legacyChunksApi,
-  legacyDocumentsApi,
-  legacyVersionsApi,
-} from './legacy/legacyDocuments';
-import { apiMode } from './mode';
 import * as target from './services';
 
-export const api =
-  apiMode === 'hybrid'
-    ? {
-        ...target,
-        documentsApi: legacyDocumentsApi,
-        versionsApi: legacyVersionsApi,
-        chunksApi: legacyChunksApi,
-        systemApi: hybridSystemApi,
-      }
-    : target;
+export const api = target;
 
 export { ApiError, isRetryable, normalizeError } from './errors';
 export { configureHttp, http } from './http';

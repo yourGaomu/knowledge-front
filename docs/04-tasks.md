@@ -260,6 +260,12 @@
 ```
 
 ### 记录
+
+- **2026-11-29 · 正式公开链接导入（Codex）**
+  - F2-02 的公开 URL 入口已对接正式 `/api/v1`。网页正文落为 Markdown 快照，受支持的直链复用原件解析。提交响应返回持久化首版，管理端跳到解析时间线。
+  - PostgreSQL 迁移 `014_document_url_import.sql` 写入来源与操作键。解析重试使用快照。抓取时逐跳验证地址。
+  - 隔离 PostgreSQL 验证迁移、权限、来源筛选、并发同键和解析登记。Go 单测覆盖 HTTP/HTTPS、TLS 主机校验、地址拒绝与内容限制。前端 lint、类型检查、44 条测试及正式模式构建通过。
+  - 本机 DNS 将公开域名解析为 `198.18.0.0/15` 保留地址，触发出站拒绝。在部署环境使用真实公网 DNS 验收静态网页和 PDF 的完整链路。
 - **2026-11-28 02:35 / Gemini 4 Neon (High)**
   - **完成任务**：前端全量方案文档落盘（尚未启动编码）
   - **主要改动文件**：
@@ -320,3 +326,20 @@
   - **验证结果**：
     - Go：`gofmt -l` 无差异、`go vet ./...` 通过、`go test -v ./...` 非集成单测通过（因未设置 `KNOWLEDGE_GOVERNANCE_TEST_DATABASE_URL` 等隔离测试实例环境变量，PostgreSQL / OpenSearch / Redis 集成测试自动 `SKIP`，待接入隔离测试实例后跑通新增回归断言）。
     - 前端：`npm run lint`、`npm run typecheck`、`npm run test`、`npm run build`、`VITE_API_MODE=real npm run build` 全部通过。
+
+- **2026-11-29 · 双解析策略落地（Codex）**
+  - **后端：** 新增 `grpc_v1` 与 `opensandbox_v1` Strategy/Router/Controller；OpenSandbox 通过一次性沙盒执行 `parser_worker/sandbox_task.py`，只交换原件和 IR Protobuf，不接触业务中间件。正式 `DocumentAttempt` 保存 `parser_strategy_id` 与 `parser_config_version`，策略切换不影响已入队任务。
+  - **管理端：** `/admin/parser`、`PUT /admin/parser`、`POST /admin/parser/test` 已接入；系统健康页增加解析模式查看、合成测试和切换操作，Mock 契约同步更新。
+  - **部署：** `back/.env.example` 和 `back/compose.yaml` 增加 OpenSandbox 参数；关键项不完整时仅启用 gRPC，不自动回退。
+  - **门禁结果：** Go `go test ./...`、`go vet ./...`、前端 `npm run typecheck`、`npm run lint`、`npm run test -- --run`、`npm run build` 通过。当前机器无可用 Python 3.12 环境，Python 单测未执行；无 Docker CLI，未执行镜像/Compose 实际启动验收。
+  - **下一棒建议：** 在具备 Python 3.12 和 OpenSandbox 的环境中构建解析镜像，填写 `KNOWLEDGE_OPENSANDBOX_*`，先从管理端执行合成测试，再上传 PDF/DOCX/XLSX/MD 各一份验证双策略结果一致性。
+
+- **2026-11-30 · 本地文件并行上传和断点续传（Codex）**
+  - 正式管理端的首版、换版和批次上传使用持久化会话及 S3 Multipart。分片为 8 MiB，同一文件最多并行 3 片。会话有效期 24 小时，重选同一原件后只补缺片。批量失败保留原批次供重试，在同一标签页刷新后重选原批文件与原登记参数。校验完整原件后原子登记版本和解析尝试。
+  - 本地文件和 URL 文件直链默认 64 MiB，可配 1–128 MiB。URL 网页响应默认 4 MiB，可配 1–16 MiB。解析保留独立的时限和内容预算。
+  - 隔离 PostgreSQL 17、Moto S3 和常驻 Python gRPC 回归通过。覆盖超过 16 MiB 的原件续传和切片、缺片拒绝、权限、摘要校验、合并后恢复、幂等、过期后新建会话、批次重复处理和人工修改确认。前端 lint、类型检查、45 条 Vitest 用例和正式模式构建通过。Chrome 使用隔离 PostgreSQL、Redis、Moto S3 和 Python gRPC，验证单文件刷新后只补缺片并产生实际切片，以及逆序重选原批文件后恢复同一批次。生产 MinIO/S3 和 OpenSandbox 待部署验收。
+
+- **2026-12-04 · 恢复前端快照并清理 Mock / Hybrid 遗留代码**
+  - 从根仓库 `6b29926:front/` 恢复丢失的 6 个文件与 34 个更新文件（找回分片并行上传与断点续传、`AdminRuntimeConfigPage.tsx`、官网两处视觉优化、URL 导入及双解析策略相关前端改动），同时完整保留 12 月 3–4 日新增的 `/admin/users` 入口、空间编辑/归档与个人资料/改密功能。
+  - 删除 `src/mocks/`、`src/api/legacy/`、`public/mockServiceWorker.js`、`.env.hybrid` 与 `HybridModeBanner.tsx`，卸载 `msw` 依赖，移除 `dev:hybrid` / `msw:init` 脚本及 Vite `/v1` 遗留代理。
+  - 将 `src/api/mode.ts` 与 `src/api/index.ts` 收敛为直连后端 `/api/v1`，清理各页面/抽屉中的 `mock` / `hybrid` 分支，并将 `tests/setup.ts`、`guards.test.tsx`、`Can.test.tsx` 迁移为无 MSW 的显式类型化夹具测试。

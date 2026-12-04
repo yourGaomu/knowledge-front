@@ -45,6 +45,7 @@ const SpaceAuditPage = lazy(() => import('@/features/audit/pages/SpaceAuditPage'
 const AdminSpacesPage = lazy(() => import('@/features/platform/pages/AdminSpacesPage'));
 const AdminUsersPage = lazy(() => import('@/features/platform/pages/AdminUsersPage'));
 const AdminEndpointsPage = lazy(() => import('@/features/platform/pages/AdminEndpointsPage'));
+const AdminRuntimeConfigPage = lazy(() => import('@/features/platform/pages/AdminRuntimeConfigPage'));
 const AdminHealthPage = lazy(() => import('@/features/health/pages/AdminHealthPage'));
 const AdminAuditPage = lazy(() => import('@/features/platform/pages/AdminAuditPage'));
 
@@ -293,6 +294,10 @@ export function createAppRouter() {
         {
           path: 'endpoints',
           element: withSuspense(<AdminEndpointsPage />),
+        },
+        {
+          path: 'runtime-config',
+          element: withSuspense(<AdminRuntimeConfigPage />),
         },
         {
           path: 'health',

@@ -1,5 +1,4 @@
 export const API_PREFIX = '/api/v1';
-export const LEGACY_PREFIX = '/v1';
 
 export function seg(value: string): string {
   return encodeURIComponent(value);
