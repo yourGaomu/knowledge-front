@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   App as AntdApp,
@@ -7,12 +7,20 @@ import {
   Descriptions,
   Form,
   Input,
+  Modal,
+  Select,
   Space,
-  Tabs,
+  Table,
   Tag,
+  Tabs,
+  Typography,
 } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
+import { useState } from 'react';
 import { api, ApiError, qk } from '@/api';
-import { PageHeader } from '@/components';
+import type { ApiToken, ApiTokenSecret } from '@/api/types';
+import { ConfirmDangerModal, EmptyState, ErrorState, PageHeader, SecretRevealModal } from '@/components';
 import { useUrlState } from '@/hooks/useUrlState';
 import { useSessionStore } from '@/stores/session';
 
@@ -24,6 +32,17 @@ export default function ProfilePage() {
 
   const [tab, setTab] = useUrlState('tab', 'profile');
   const [pwdForm] = Form.useForm();
+  const [tokenForm] = Form.useForm<{ name: string; expires_in_days: number }>();
+  const [createTokenOpen, setCreateTokenOpen] = useState(false);
+  const [creatingToken, setCreatingToken] = useState(false);
+  const [revokingToken, setRevokingToken] = useState<ApiToken | null>(null);
+  const [revealedToken, setRevealedToken] = useState<ApiTokenSecret | null>(null);
+
+  const apiTokensQuery = useQuery({
+    queryKey: qk.myApiTokens,
+    queryFn: () => api.authApi.listApiTokens(),
+    enabled: tab === 'tokens',
+  });
 
   const updateProfileMutation = useMutation({
     mutationFn: (vals: { display_name: string }) => api.authApi.updateProfile(vals),
@@ -50,15 +69,94 @@ export default function ProfilePage() {
     },
   });
 
+  const submitCreateToken = async (values: { name: string; expires_in_days: number | null }) => {
+    // 1. 将一次性密钥只保存在当前组件 state，不放入 React Query mutation cache。
+    setCreatingToken(true);
+    try {
+      const result = await api.authApi.createApiToken(values);
+      tokenForm.resetFields();
+      setCreateTokenOpen(false);
+      setRevealedToken(result);
+      await queryClient.invalidateQueries({ queryKey: qk.myApiTokens });
+      message.success('管理 API Token 已创建');
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '创建 Token 失败');
+    } finally {
+      setCreatingToken(false);
+    }
+  };
+
+  const revokeTokenMutation = useMutation({
+    mutationFn: (id: string) => api.authApi.revokeApiToken(id),
+    onSuccess: async () => {
+      setRevokingToken(null);
+      message.success('API Token 已撤销');
+      await queryClient.invalidateQueries({ queryKey: qk.myApiTokens });
+    },
+    onError: (err) => message.error(err instanceof Error ? err.message : '撤销 Token 失败'),
+  });
+
+  const tokenColumns: ColumnsType<ApiToken> = [
+    {
+      title: '名称 / 前缀',
+      key: 'name',
+      render: (_, token) => (
+        <Space direction="vertical" size={2}>
+          <Typography.Text strong>{token.name}</Typography.Text>
+          <Typography.Text code>{token.prefix}…</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 110,
+      render: (status: ApiToken['status']) => (
+        <Tag color={status === 'active' ? 'success' : status === 'expired' ? 'warning' : 'default'}>
+          {status === 'active' ? '有效' : status === 'expired' ? '已过期' : '已撤销'}
+        </Tag>
+      ),
+    },
+    {
+      title: '创建时间',
+      dataIndex: 'created_at',
+      width: 180,
+      render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm'),
+    },
+    {
+      title: '过期时间',
+      dataIndex: 'expires_at',
+      width: 180,
+      render: (value: string | null) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '永不过期'),
+    },
+    {
+      title: '最近使用',
+      dataIndex: 'last_used_at',
+      width: 180,
+      render: (value: string | null | undefined) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '从未使用'),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 100,
+      render: (_, token) =>
+        token.status === 'active' ? (
+          <Button type="link" danger onClick={() => setRevokingToken(token)}>
+            撤销
+          </Button>
+        ) : null,
+    },
+  ];
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <PageHeader
         title="个人中心"
-        subtitle="维护个人显示名称和登录密码；邮箱及平台角色由管理员管理。"
+        subtitle="管理个人资料、登录密码和自动化 REST API Token；邮箱及平台角色由管理员管理。"
       />
       <Card>
         <Tabs
-          activeKey={tab === 'password' ? 'password' : 'profile'}
+          activeKey={tab === 'password' || tab === 'tokens' ? tab : 'profile'}
           onChange={(key) => setTab(key)}
           items={[
             {
@@ -179,9 +277,111 @@ export default function ProfilePage() {
                 </Space>
               ),
             },
+            {
+              key: 'tokens',
+              label: '管理 API Token',
+              children: (
+                <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                  <Alert
+                    type="info"
+                    showIcon
+                    title="供自动化脚本调用管理 REST API。Token 权限始终跟随你的当前账号与空间授权；不能用于 MCP 查询。"
+                    description="完整密钥仅在创建时显示一次。请安全保存；撤销后立即失效。MCP 客户端请前往对应空间的「MCP 访问」配置。"
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button type="primary" onClick={() => {
+                      tokenForm.setFieldsValue({ name: '', expires_in_days: 90 });
+                      setCreateTokenOpen(true);
+                    }}>
+                      创建 API Token
+                    </Button>
+                  </div>
+                  {apiTokensQuery.isError ? (
+                    <ErrorState error={apiTokensQuery.error} onRetry={() => void apiTokensQuery.refetch()} />
+                  ) : (
+                    <Table<ApiToken>
+                      rowKey="id"
+                      size="small"
+                      loading={apiTokensQuery.isLoading}
+                      dataSource={apiTokensQuery.data ?? []}
+                      columns={tokenColumns}
+                      pagination={false}
+                      locale={{ emptyText: <EmptyState description="尚未创建管理 API Token" /> }}
+                      scroll={{ x: 900 }}
+                    />
+                  )}
+                </Space>
+              ),
+            },
           ]}
         />
       </Card>
+      <Modal
+        open={createTokenOpen}
+        title="创建个人管理 API Token"
+        okText="创建并显示密钥"
+        cancelText="取消"
+        confirmLoading={creatingToken}
+        onCancel={() => setCreateTokenOpen(false)}
+        onOk={() => tokenForm.submit()}
+        destroyOnHidden
+      >
+        <Form
+          form={tokenForm}
+          layout="vertical"
+          initialValues={{ expires_in_days: 90 }}
+          onFinish={(values: { name: string; expires_in_days: number }) =>
+            void submitCreateToken({
+              name: values.name,
+              expires_in_days: values.expires_in_days === 0 ? null : values.expires_in_days,
+            })
+          }
+        >
+          <Form.Item
+            name="name"
+            label="Token 名称"
+            rules={[{ required: true, message: '请输入便于识别的名称' }, { max: 80, message: '最多 80 个字符' }]}
+          >
+            <Input maxLength={80} placeholder="例如：生产环境自动同步脚本" />
+          </Form.Item>
+          <Form.Item name="expires_in_days" label="有效期" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: 30, label: '30 天' },
+                { value: 90, label: '90 天' },
+                { value: 365, label: '365 天' },
+                { value: 0, label: '永不过期' },
+              ]}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <ConfirmDangerModal
+        open={Boolean(revokingToken)}
+        title="撤销管理 API Token"
+        description={revokingToken ? `撤销后，使用「${revokingToken.name}」的 REST API 请求将立即失效，且不可恢复。` : ''}
+        confirmText="确认撤销"
+        loading={revokeTokenMutation.isPending}
+        onConfirm={async () => {
+          if (revokingToken) await revokeTokenMutation.mutateAsync(revokingToken.id);
+        }}
+        onCancel={() => setRevokingToken(null)}
+      />
+      <SecretRevealModal
+        open={Boolean(revealedToken)}
+        title="管理 API Token（仅显示这一次）"
+        warning="请立即复制并妥善保存。关闭弹窗后，无法再次查看完整密钥。"
+        items={revealedToken ? [
+          { label: 'Token 名称', value: revealedToken.token.name },
+          { label: 'Authorization Bearer', value: revealedToken.secret },
+        ] : []}
+        snippet={revealedToken ? {
+          title: 'REST API 请求头示例',
+          language: 'text',
+          content: `Authorization: Bearer ${revealedToken.secret}`,
+        } : undefined}
+        onClose={() => setRevealedToken(null)}
+      />
     </Space>
   );
 }

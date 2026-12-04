@@ -126,6 +126,8 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | POST | `/api/v1/me/api-tokens` | `{ name, expires_in_days: number\|null }` | `201 ApiTokenSecret` | secret 仅此一次 |
 | DELETE | `/api/v1/me/api-tokens/{id}` | – | 204 | 吊销 |
 
+管理 API Token 仅能在当前账号的网页登录会话中创建、查看和撤销。自动化 REST 请求使用 `Authorization: Bearer <secret>`；授权始终按签发人的当前账号、空间成员及知识库权限复核，账号停用会撤销其 Token。Token 不能用于 Streamable HTTP MCP；MCP 使用独立的空间级 MCP Token。
+
 ### 3.2 系统
 
 | 方法 | 路径 | 响应 | 说明 |
