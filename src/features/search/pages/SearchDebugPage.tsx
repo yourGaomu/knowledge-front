@@ -32,6 +32,7 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import { useCurrentSpace } from '@/hooks/useCurrentSpace';
 import { t } from '@/locales/zh-CN';
 import { formatDurationMs } from '@/utils/format';
+import { getSearchAvailability, normalizeSearchChannels } from '../searchAvailability';
 
 function renderHighlightedText(text: string, highlights: Array<[number, number]>): ReactNode {
   if (!highlights || highlights.length === 0) {
@@ -74,13 +75,12 @@ export default function SearchDebugPage() {
 function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: string }) {
   const { message } = AntdApp.useApp();
   const { data: caps } = useCapabilities();
-  const bm25Only = !caps?.features.rerank && !caps?.features.graph;
 
   const [selectedKbs, setSelectedKbs] = useState<string[]>(routeKbId ? [routeKbId] : []);
   const [queryText, setQueryText] = useState('');
   const [topK, setTopK] = useState(10);
-  const [channels, setChannels] = useState({ bm25: true, vector: true, graph: true });
-  const [rerank, setRerank] = useState<'auto' | 'off'>('auto');
+  const [channels, setChannels] = useState({ bm25: true, vector: false, graph: false });
+  const [rerank, setRerank] = useState<'auto' | 'off'>('off');
   const [tagsAny, setTagsAny] = useState<string[]>([]);
   const [metaFilters, setMetaFilters] = useState<MetadataFilter[]>([]);
   const [history, setHistory] = useState<string[]>([]);
@@ -106,17 +106,17 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
   const kbsQuery = useQuery({
     queryKey: qk.kbs(spaceId, { status: 'active', page_size: 100 }),
     queryFn: () => api.kbApi.list(spaceId, { status: 'active', page_size: 100 }),
-    enabled: Boolean(spaceId && !(bm25Only && routeKbId)),
+    enabled: Boolean(spaceId && !routeKbId),
   });
   const routeKbQuery = useQuery({
     queryKey: qk.kb(spaceId, routeKbId ?? ''),
     queryFn: () => api.kbApi.get(spaceId, routeKbId!),
-    enabled: Boolean(bm25Only && spaceId && routeKbId),
+    enabled: Boolean(spaceId && routeKbId),
   });
 
   const activeKbs = useMemo(
     () =>
-      (bm25Only && routeKbId
+      (routeKbId
         ? routeKbQuery.data
           ? [routeKbQuery.data]
           : []
@@ -124,9 +124,10 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
       ).filter(
         (kb) =>
           kb.access.can_read_content &&
-          (!bm25Only || (kb.status === 'active' && kb.channels.bm25 && !kb.channels.vector)),
+          kb.status === 'active' &&
+          (kb.channels.bm25 || kb.channels.vector || (caps?.features.graph && kb.channels.graph)),
       ),
-    [kbsQuery.data?.items, routeKbId, routeKbQuery.data, bm25Only],
+    [caps?.features.graph, kbsQuery.data?.items, routeKbId, routeKbQuery.data],
   );
 
   useEffect(() => {
@@ -143,7 +144,36 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
   });
 
   const selectedKbObjs = activeKbs.filter((k) => selectedKbs.includes(k.id));
-  const anyGraphEnabled = selectedKbObjs.some((k) => k.channels.graph);
+  const selectionComplete = selectedKbs.length > 0 && selectedKbObjs.length === selectedKbs.length;
+  const availability = getSearchAvailability(
+    selectedKbObjs.map((kb) => kb.channels),
+    {
+      search: Boolean(caps?.features.search),
+      graph: Boolean(caps?.features.graph),
+      rerank: Boolean(caps?.features.rerank),
+      metadataSchema: Boolean(caps?.features.metadata_schema),
+    },
+    selectionComplete,
+  );
+  const { bm25: bm25Available, vector: vectorAvailable, graph: graphAvailable } = availability;
+  const bm25Only = !availability.vector && !availability.graph && !availability.rerank;
+
+  // 1. 多库检索只发送所选知识库共同支持的通道，避免后端按库能力交集校验时拒绝请求。
+  useEffect(() => {
+    if (!selectionComplete) return;
+    setChannels((current) => {
+      const next = normalizeSearchChannels(current, {
+        bm25: bm25Available,
+        vector: vectorAvailable,
+        graph: graphAvailable,
+      });
+      return next.bm25 === current.bm25 &&
+        next.vector === current.vector &&
+        next.graph === current.graph
+        ? current
+        : next;
+    });
+  }, [bm25Available, graphAvailable, selectionComplete, vectorAvailable]);
 
   const searchMutation = useMutation({
     mutationFn: (req: SearchRequest) => api.searchApi.debug(spaceId, req),
@@ -153,7 +183,8 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
   const selectionValid =
     selectedKbs.length > 0 &&
     selectedKbs.length <= 20 &&
-    selectedKbs.every((id) => activeKbs.some((kb) => kb.id === id));
+    selectedKbs.every((id) => activeKbs.some((kb) => kb.id === id)) &&
+    (availability.bm25 || availability.vector || availability.graph);
   const lastResult: SearchResponse | undefined = selectionValid ? searchMutation.data : undefined;
 
   const handleSearch = (overrideQuery?: string) => {
@@ -166,11 +197,16 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
       message.warning('请至少选择一个知识库');
       return;
     }
-    if (bm25Only && !selectionValid) {
-      message.warning(t.search.invalidKB);
+    if (!selectionValid) {
+      message.warning('所选知识库尚未就绪，或没有共同可用的检索通道');
       return;
     }
-    if (!bm25Only && !channels.bm25 && !channels.vector && !channels.graph) {
+    const requestChannels = {
+      bm25: channels.bm25 && availability.bm25,
+      vector: channels.vector && availability.vector,
+      graph: channels.graph && availability.graph,
+    };
+    if (!requestChannels.bm25 && !requestChannels.vector && !requestChannels.graph) {
       message.warning('请至少开启一个召回通道');
       return;
     }
@@ -181,10 +217,10 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
       kb_ids: selectedKbs,
       query: q,
       top_k: topK,
-      channels: bm25Only ? { bm25: true, vector: false, graph: false } : channels,
-      rerank: bm25Only ? 'off' : rerank,
+      channels: requestChannels,
+      rerank: availability.rerank ? rerank : 'off',
       filters:
-        !bm25Only && (tagsAny.length > 0 || metaFilters.length > 0)
+        availability.metadataFilters && (tagsAny.length > 0 || metaFilters.length > 0)
           ? {
               tags_any: tagsAny.length > 0 ? tagsAny : undefined,
               metadata: singleKbId && metaFilters.length > 0 ? metaFilters : undefined,
@@ -437,7 +473,13 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
           subtitle={
             bm25Only
               ? undefined
-              : '并行测试 BM25 关键词、向量召回与有界知识图谱扩展的 Go-RRF 融合结果'
+              : `对比 ${[
+                  availability.bm25 && 'BM25 关键词',
+                  availability.vector && '向量召回',
+                  availability.graph && '知识图谱扩展',
+                ]
+                  .filter(Boolean)
+                  .join('、')} 的检索结果${availability.rerank ? '及重排效果' : ''}`
           }
         />
       )}
@@ -463,6 +505,14 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
                   }}
                   options={activeKbs.map((k) => ({ value: k.id, label: k.name }))}
                 />
+                {selectedKbs.length > 0 && !selectionValid && (
+                  <Alert
+                    style={{ marginTop: 8 }}
+                    type="warning"
+                    showIcon
+                    title="所选知识库没有共同可用的检索通道，或知识库尚未完成发布。"
+                  />
+                )}
               </div>
 
               <div>
@@ -493,24 +543,26 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
                       <Checkbox
                         checked={channels.bm25}
                         onChange={(e) => setChannels((c) => ({ ...c, bm25: e.target.checked }))}
+                        disabled={!availability.bm25}
                       >
                         BM25 关键词
                       </Checkbox>
-                      <Checkbox
-                        checked={channels.vector}
-                        onChange={(e) => setChannels((c) => ({ ...c, vector: e.target.checked }))}
-                      >
-                        向量检索
-                      </Checkbox>
-                      <Checkbox
-                        checked={channels.graph}
-                        onChange={(e) => setChannels((c) => ({ ...c, graph: e.target.checked }))}
-                      >
-                        图谱扩展{' '}
-                        {!anyGraphEnabled && (
-                          <Typography.Text type="secondary">（所选库未开启）</Typography.Text>
-                        )}
-                      </Checkbox>
+                      {availability.vector && (
+                        <Checkbox
+                          checked={channels.vector}
+                          onChange={(e) => setChannels((c) => ({ ...c, vector: e.target.checked }))}
+                        >
+                          向量检索
+                        </Checkbox>
+                      )}
+                      {availability.graph && (
+                        <Checkbox
+                          checked={channels.graph}
+                          onChange={(e) => setChannels((c) => ({ ...c, graph: e.target.checked }))}
+                        >
+                          图谱扩展
+                        </Checkbox>
+                      )}
                     </Space>
                   </div>
                 </div>
@@ -519,7 +571,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
               <Space>
                 <span>Top-K：</span>
                 <InputNumber min={1} max={50} value={topK} onChange={(v) => setTopK(v ?? 10)} />
-                {!bm25Only && (
+                {availability.rerank && (
                   <>
                     <span>Rerank：</span>
                     <Radio.Group
@@ -534,7 +586,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
                 )}
               </Space>
 
-              {!bm25Only && (
+              {!bm25Only && availability.metadataFilters && (
                 <Collapse
                   size="small"
                   items={[
@@ -572,7 +624,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
                 type="primary"
                 icon={<SearchOutlined />}
                 block
-                disabled={bm25Only && !selectionValid}
+                disabled={!selectionValid}
                 loading={searchMutation.isPending}
                 onClick={() => handleSearch()}
               >
