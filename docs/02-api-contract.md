@@ -177,7 +177,7 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | GET | `{KB}/graph/settings` | – | `{ version, enabled, binding }` | `graph_projection` 能力。Owner/Admin 且具备库内容权限。 |
 | PUT | `{KB}/graph/settings` | `{ expected_settings_version, enabled, binding }` | `{ version, enabled, binding }` | 启用需绑定同空间凭证和允许图谱抽取的端点，关闭传 `binding: null` 并异步清理。 |
 | POST | `{KB}/graph/query` | `{ query, top_k }` | `{ items, truncated }` | `graph_query` 能力、当前库图谱已开启及当前内容权限。返回一跳关系及其权威来源证据。 |
-| GET | `{KB}/graph/entities` | `q?, cursor?, page_size?` | `{ items: [{ id, name }], next_cursor }` | `graph_browse` 能力，按规范名子串筛选当前实体。 |
+| GET | `{KB}/graph/entities` | `q?, cursor?, page_size?` | `{ items: [{ id, name, aliases, aliases_truncated }], next_cursor }` | `graph_browse` 能力，按规范名或有来源证据支持的别名子串筛选当前实体。 |
 | GET | `{KB}/graph/evidence` | `entity?, relation_id?, cursor?, page_size?` | `{ items, next_cursor }` | `graph_browse` 能力。实体名精确匹配任一关系端点。 |
 | GET | `{KB}/documents/{doc}/graph/evidence` | `cursor?, page_size?` | `{ items, next_cursor, version_id?, graph_status }` | `graph_browse` 能力。范围为此文档当前可见版本。 |
 | GET | `{KB}/graph/status` | – | `GraphStatusSummary` | `graph_browse` 能力。已预留请求、结算结果和供应商用量按预留时的 UTC 日期汇总。 |
@@ -192,6 +192,8 @@ Embedding 设置使用独立版本，更新和取消时传该接口 GET 的 `ver
 图谱抽取设置使用独立版本，缺省为 `{ version: 1, enabled: false, binding: null }`，写入冲突返回 `409 stale_settings_version`。启用或替换模型异步追补当前已发布有效切片。`graph_projection` 控制抽取设置，`graph_query` 控制按问句查询关系证据和检索的图谱通道，`graph_browse` 控制分页浏览与状态汇总。
 
 图谱分页默认 25 条，允许 1–50 条。由于不再可见的来源会在 PostgreSQL 回查时剔除，空页仍可能有下一页。使用返回的 `next_cursor` 继续当前筛选。
+
+实体别名仅从模型抽取建议中读取：别名必须与对应规范名同处于同一段原文证据，当前有效来源被撤下或换版后自动失效；多实体共用的歧义词不会用于问句召回。实体列表只返回 PostgreSQL 来源复核通过的别名，单实体最多展示 32 项；`aliases_truncated` 表示还有未展示候选。短于两个字符或超过 64 个字符的别名不参与查询匹配。
 
 `calls_today` 和 `input_bytes_today` 统计预算预留，`settled_calls_today` 统计已有调用结果的预留，`usage_reported_calls_today` 统计有供应商用量的调用。输入和输出 Token 只汇总已报告且有效的用量，无报告时为 `null`，明确报告的 0 保留为 0。
 
@@ -759,6 +761,7 @@ export interface GraphQueryEvidence {
   chunk_id: ID; document_id: ID; version_id: ID; document_title: string;
   revision: number; text: string; span: [number, number]; locator: Locator;
 }
+export interface GraphEntitySummary { id: ID; name: string; aliases: string[]; aliases_truncated: boolean }
 export interface GraphQueryResult { items: GraphQueryEvidence[]; truncated: boolean }
 export interface GraphEvidencePage extends Page<GraphQueryEvidence> {
   version_id?: ID; graph_status?: GraphStatus;

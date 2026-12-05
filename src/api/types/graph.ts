@@ -28,6 +28,13 @@ export interface GraphQueryEvidence {
   locator: Locator;
 }
 
+export interface GraphEntitySummary {
+  id: ID; // 实体 UUID。
+  name: string; // 当前规范名。
+  aliases: string[]; // 已由当前来源证据复核的别名。
+  aliases_truncated: boolean; // true 表示该实体还有超过响应上限的别名。
+}
+
 export interface GraphQueryResult {
   items: GraphQueryEvidence[];
   truncated: boolean;

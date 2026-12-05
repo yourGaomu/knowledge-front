@@ -7,6 +7,7 @@ import type {
   GraphStats,
   GraphQueryResult,
   GraphEvidencePage,
+  GraphEntitySummary,
   GraphStatusSummary,
   KbGraphSettings,
   KbGraphSettingsUpdate,
@@ -28,7 +29,7 @@ export interface RelationListParams extends CursorParams {
 
 export const graphApi = {
   entityNames: (spaceId: string, kbId: string, params: CursorParams & { q?: string }) =>
-    http.get<Page<Pick<Entity, 'id' | 'name'>>>(`${kbBase(spaceId, kbId)}/graph/entities`, {
+    http.get<Page<GraphEntitySummary>>(`${kbBase(spaceId, kbId)}/graph/entities`, {
       query: { ...params },
     }),
   status: (spaceId: string, kbId: string) =>

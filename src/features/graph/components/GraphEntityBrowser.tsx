@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Button, Drawer, Form, Input, List, Skeleton, Space } from 'antd';
+import { Button, Drawer, Form, Input, List, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '@/api';
 import { ErrorState } from '@/components';
@@ -21,7 +21,7 @@ export function GraphEntityBrowser({ spaceId, kbId }: { spaceId: string; kbId: s
         layout="inline"
         onFinish={({ name }) => setQuery(name?.trim() ?? '')}
       >
-        <Form.Item name="name" label="实体名称">
+          <Form.Item name="name" label="实体名称或别名">
           <Input allowClear maxLength={256} />
         </Form.Item>
         <Button htmlType="submit">筛选</Button>
@@ -37,9 +37,17 @@ export function GraphEntityBrowser({ spaceId, kbId }: { spaceId: string; kbId: s
           locale={{ emptyText: '未找到有当前来源支持的实体' }}
           renderItem={(item) => (
             <List.Item>
-              <Button type="link" onClick={() => setSelected(item.name)}>
-                {item.name}
-              </Button>
+              <Space wrap>
+                <Button type="link" onClick={() => setSelected(item.name)}>
+                  {item.name}
+                </Button>
+                {item.aliases.map((alias) => (
+                  <Tag key={alias}>{alias}</Tag>
+                ))}
+                {item.aliases_truncated && (
+                  <Typography.Text type="secondary">别名较多，当前仅显示前 32 项</Typography.Text>
+                )}
+              </Space>
             </List.Item>
           )}
         />
