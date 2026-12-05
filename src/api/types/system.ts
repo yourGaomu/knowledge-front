@@ -22,6 +22,7 @@ export type FeatureFlag =
   | 'metadata_schema'
   | 'search'
   | 'rerank'
+  | 'embedding_rebuild'
   | 'graph'
   | 'mcp_tokens'
   | 'byok'

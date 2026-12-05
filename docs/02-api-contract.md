@@ -171,17 +171,22 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | DELETE | `{KB}` | `{ confirm_name }`（body） | `202 KnowledgeBase(status=deleting)` | 需目标库内容访问权和 `kb.delete` |
 | GET | `{KB}/settings` | – | `KbSettings` | Owner/Admin 且具备库内容权限，返回重排设置及只读分词和切片参数。 |
 | PUT | `{KB}/settings` | `{ expected_settings_version, rerank }` | `KbSettingsUpdateResult` | 重排模型明确绑定端点、版本和凭证。旧版本返回 409。 |
+| GET | `{KB}/embedding` | – | `{ version, active, pending }` | `embedding_rebuild` 能力。Owner/Admin 且具备库内容权限。 |
+| PUT | `{KB}/embedding` | `{ expected_settings_version, binding, model_version, dimensions, distance, normalization }` | `202 { version, active, pending }` | 检查批准端点版本、空间凭证和 Embedding 外发授权，异步重建。 |
+| POST | `{KB}/embedding/cancel` | `{ expected_settings_version }` | `{ version, active, pending }` | 取消待切换任务，保留当前生效绑定。 |
 | GET | `{KB}/metadata-fields` | – | `MetadataSchema` | |
 | PUT | `{KB}/metadata-fields` | `{ fields: MetadataFieldInput[], expected_schema_version }` | `MetadataSchema` | 422 超限 |
 | GET | `{KB}/tags?q=` | – | `{ tags: Array<{ name, count }> }` | 标签自动补全 |
 
 默认可见性为 `space_members`。创建 `restricted` 库时同事务授予创建者内容访问权；更新可见性不隐式授予权限。显式自授须提交 `confirm_self_grant: true`，否则 409 `self_grant_confirmation_required`，成功记录 `kb.access.self_grant`。`content_access` 在受限库生效，`download_original` 仅为有内容访问权的 Viewer 增加下载权限。名单只返回已授予成员记录，不包含未授予成员；授权页通过 `{S}/members` 分页选择。普通库详情与内容接口始终验证内容访问权。管理视图与名单不包含文档统计、检索通道、发布序号或索引就绪状态。空间总览、跨库批次与审计响应也须过滤或脱敏引用的内容，如文档标题、文件名和失败详情。
 
+Embedding 设置使用独立版本，更新和取消时传该接口 GET 的 `version`。冲突返回 `409 stale_settings_version`。`binding` 使用 `ModelBinding`。`dimensions` 为 1–4096，`distance` 为 `cosinesimil` 或 `l2`，`normalization` 为 `unit_l2` 或 `none`。`active`、`pending` 可为空或包含 `id`、`binding`、模型参数、`profile_hash`、`status`、`base_written`、`created_at`、`finished_at` 及可选 `failure_code`。有 `pending` 时轮询。`ready` 表示影子索引已追平、等待切换。切换完成后任务出现在 `active` 中。
+
 ### 3.5 文档、版本、切片、预览
 
 > 已接通的 `real` 链路：单文件初版上传、可续传分片上传、Markdown/纯文本及 URL 导入均接受 `DocumentCreateMeta`（`title`、`tags`、`builtin`、`metadata`）；知识库 Schema 管理、文档元数据乐观并发更新、类型化元数据索引投影、搜索和列表过滤已接入。元数据输入/查询能力以服务端 `metadata_schema` 能力位为准；该能力关闭时客户端不得发送非空内置用户字段或自定义字段。另包括同文档上传新版、同原件重解析、批量任务、紧急撤下及受控恢复、逻辑删除、列表、文档详情、版本及尝试查询、失败或权限取消后的解析重试、切片详情、单切片修订/停用/恢复、历史与邻接、IR、PDF 派生页与附件下载。文本导入和 URL 导入均可使用 `Idempotency-Key`；前端对相同文本内容在网络失败后复用操作键。IR `from` 取上页返回的 `next_from`，切片 `cursor` 是上一页最后序号。`completed` 仅表示解析切片完成。PDF 页图按 `pdf_preview` 能力位开放，原件永久清理按独立保留策略执行。
 
-> `real` 版本发布仅对已配置 OpenSearch 且启用 BM25、关闭向量的活动库执行。`latest_version` 是最新提交版本；`current_version` 是最后一次成功发布的版本，新版未发布时不变。旧版区间关闭、新版刷新并提交发布序号后，新版成为 `published` 并返回 `published_at`，旧版归为 `superseded`。撤下保留 `current_version` 指向最后生效版本供追溯，其 `publish_state` 变为 `withdrawn`，`searchable=false`。列表支持 `publish_state`、`withdrawn=true` 筛选；库与空间的已发布计数排除撤下文档。`searchable` 不是依赖健康探针。`hybrid` 开发契约不变。
+> `real` 版本发布需要活动库启用 BM25 且 OpenSearch 已装配。开启向量的库需等关键词和活动向量索引都刷新后才提交发布序号。`latest_version` 是最新提交版本，`current_version` 是最后一次成功发布的版本。旧版区间关闭、新版刷新并提交发布序号后，新版成为 `published` 并返回 `published_at`，旧版归为 `superseded`。撤下保留 `current_version` 指向最后生效版本供追溯，其 `publish_state` 变为 `withdrawn`，`searchable=false`。列表支持 `publish_state`、`withdrawn=true` 筛选。库与空间的已发布计数排除撤下文档。`searchable` 反映权威发布状态。
 
 > 真实换版一次只允许一个在途版本，撤下后不得换版、重解析或重试，状态冲突返回 `409 version_state_conflict`。上传新版使用新的原件；同原件重解析以当前生效版为来源，共享原件对象并生成独立版本及解析产物。当前版（无生效版时为最新版本）有人工正文或仍停用的切片时，未确认提交返回 `409 manual_changes_unacknowledged`，`error.details.documents` 为 `{ id, title, manual_changes: { edited_chunks, disabled_chunks } }[]`。确认后在分片清单传 `acknowledge: true`；重解析传 `acknowledge_manual_changes: true`（旧 multipart 入口为字符串 `"true"`），旧版修改保留，不继承到新版本。
 

@@ -46,6 +46,7 @@ const TEST_CAPABILITIES: Capabilities = {
     metadata_schema: false,
     search: true,
     rerank: false,
+    embedding_rebuild: false,
     graph: false,
     mcp_tokens: false,
     byok: false,

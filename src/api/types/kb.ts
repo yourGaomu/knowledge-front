@@ -83,6 +83,32 @@ export interface ModelBinding {
   model_id: string;
 }
 
+export interface KbEmbeddingRebuild {
+  id: ID;
+  binding: ModelBinding;
+  model_version: string;
+  dimensions: number;
+  distance: 'cosinesimil' | 'l2';
+  normalization: 'unit_l2' | 'none';
+  profile_hash: string;
+  status: 'pending' | 'running' | 'ready' | 'completed' | 'failed' | 'cancelled';
+  base_written: number;
+  failure_code?: string;
+  created_at: ISODateTime;
+  finished_at: ISODateTime | null;
+}
+
+export interface KbEmbeddingSettings {
+  version: number;
+  active: KbEmbeddingRebuild | null;
+  pending: KbEmbeddingRebuild | null;
+}
+
+export type KbEmbeddingUpdate = Pick<
+  KbEmbeddingRebuild,
+  'binding' | 'model_version' | 'dimensions' | 'distance' | 'normalization'
+> & { expected_settings_version: number };
+
 export interface KbRerankSettings {
   version: number;
   enabled: boolean;

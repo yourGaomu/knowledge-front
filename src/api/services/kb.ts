@@ -4,6 +4,8 @@ import type {
   CursorParams,
   KbAccessGrant,
   KbCreateRequest,
+  KbEmbeddingSettings,
+  KbEmbeddingUpdate,
   KbGrantUpdate,
   KbManagementSummary,
   KbSettings,
@@ -54,4 +56,12 @@ export const kbApi = {
     http.get<KbSettings>(`${kbBase(spaceId, kbId)}/settings`),
   updateSettings: (spaceId: string, kbId: string, body: KbSettingsUpdate) =>
     http.put<KbSettingsUpdateResult>(`${kbBase(spaceId, kbId)}/settings`, { body }),
+  getEmbedding: (spaceId: string, kbId: string) =>
+    http.get<KbEmbeddingSettings>(`${kbBase(spaceId, kbId)}/embedding`),
+  requestEmbeddingRebuild: (spaceId: string, kbId: string, body: KbEmbeddingUpdate) =>
+    http.put<KbEmbeddingSettings>(`${kbBase(spaceId, kbId)}/embedding`, { body }),
+  cancelEmbeddingRebuild: (spaceId: string, kbId: string, version: number) =>
+    http.post<KbEmbeddingSettings>(`${kbBase(spaceId, kbId)}/embedding/cancel`, {
+      body: { expected_settings_version: version },
+    }),
 };

@@ -12,6 +12,7 @@ export const qk = {
   kbManagement: (s: string, k: string) => ['spaces', s, 'kb', k, 'management'] as const,
   kbAccess: (s: string, k: string) => ['spaces', s, 'kb', k, 'access'] as const,
   kbSettings: (s: string, k: string) => ['spaces', s, 'kb', k, 'settings'] as const,
+  kbEmbedding: (s: string, k: string) => ['spaces', s, 'kb', k, 'embedding'] as const,
   metadataFields: (s: string, k: string) => ['spaces', s, 'kb', k, 'metadata-fields'] as const,
   kbTags: (s: string, k: string, q?: string) => ['spaces', s, 'kb', k, 'tags', q ?? ''] as const,
   documents: (s: string, k: string, p?: object) =>

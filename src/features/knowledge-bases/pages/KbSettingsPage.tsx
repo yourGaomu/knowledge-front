@@ -20,6 +20,8 @@ import type { KbRerankSettings, KbSettings } from '@/api/types';
 import { ErrorState } from '@/components';
 import { useBeforeUnload } from '@/hooks/useBeforeUnload';
 import { useCurrentKb } from '@/hooks/useCurrentKb';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import KbEmbeddingSettings from './KbEmbeddingSettings';
 
 interface RerankForm {
   enabled: boolean;
@@ -46,6 +48,7 @@ function fromSettings(settings: KbSettings): RerankForm {
 
 export default function KbSettingsPage() {
   const { spaceId, kbId } = useCurrentKb();
+  const { data: caps } = useCapabilities();
   const queryClient = useQueryClient();
   const { message, modal } = AntdApp.useApp();
   const [form] = Form.useForm<RerankForm>();
@@ -199,7 +202,7 @@ export default function KbSettingsPage() {
           style={{ marginBottom: 16 }}
           type="info"
           title="重排仅在单库检索选择「自动」时执行。"
-          description="Embedding 和分词仍由部署配置管理。"
+          description="分词由部署配置管理。"
           showIcon
         />
         {queryError && (
@@ -314,6 +317,9 @@ export default function KbSettingsPage() {
           </Space>
         </Form>
       </Card>
+      {caps?.features.embedding_rebuild === true && (
+        <KbEmbeddingSettings spaceId={spaceId} kbId={kbId} />
+      )}
     </Space>
   );
 }
