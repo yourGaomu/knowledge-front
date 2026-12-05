@@ -349,6 +349,8 @@ PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`�
 | PUT | `/api/v1/admin/parser` | `{ strategy_id, expected_version }` | `ParserSettings`；版本过期返回 409 |
 | POST | `/api/v1/admin/parser/test` | `{ strategy_id }` | `{ ok, strategy_id }`，使用合成文档检查解析链路 |
 
+`HealthReport.metrics` 只包含 PostgreSQL 有持久化证据的统计：最近 24 小时成功/失败终态解析尝试比例、最近 60 个完整 UTC 分钟成功检索的分桶 P95 上界、最近一小时已提交 MCP 工具调用数。没有解析或检索样本时省略对应字段；MCP 未装配时省略调用数，已装配但零调用时返回真实的 0。统计暂不可读时只省略 `metrics`，不生成模拟值。
+
 ## 4. TypeScript 类型
 
 ```ts
