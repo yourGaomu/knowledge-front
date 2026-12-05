@@ -174,6 +174,13 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | GET | `{KB}/embedding` | – | `{ version, active, pending }` | `embedding_rebuild` 能力。Owner/Admin 且具备库内容权限。 |
 | PUT | `{KB}/embedding` | `{ expected_settings_version, binding, model_version, dimensions, distance, normalization }` | `202 { version, active, pending }` | 检查批准端点版本、空间凭证和 Embedding 外发授权，异步重建。 |
 | POST | `{KB}/embedding/cancel` | `{ expected_settings_version }` | `{ version, active, pending }` | 取消待切换任务，保留当前生效绑定。 |
+| GET | `{KB}/graph/settings` | – | `{ version, enabled, binding }` | `graph_projection` 能力。Owner/Admin 且具备库内容权限。 |
+| PUT | `{KB}/graph/settings` | `{ expected_settings_version, enabled, binding }` | `{ version, enabled, binding }` | 启用需绑定同空间凭证和允许图谱抽取的端点，关闭传 `binding: null` 并异步清理。 |
+| POST | `{KB}/graph/query` | `{ query, top_k }` | `{ items, truncated }` | `graph_query` 能力、当前库图谱已开启及当前内容权限。返回一跳关系及其权威来源证据。 |
+| GET | `{KB}/graph/entities` | `q?, cursor?, page_size?` | `{ items: [{ id, name }], next_cursor }` | `graph_browse` 能力，按规范名子串筛选当前实体。 |
+| GET | `{KB}/graph/evidence` | `entity?, relation_id?, cursor?, page_size?` | `{ items, next_cursor }` | `graph_browse` 能力。实体名精确匹配任一关系端点。 |
+| GET | `{KB}/documents/{doc}/graph/evidence` | `cursor?, page_size?` | `{ items, next_cursor, version_id?, graph_status }` | `graph_browse` 能力。范围为此文档当前可见版本。 |
+| GET | `{KB}/graph/status` | – | `GraphStatusSummary` | `graph_browse` 能力。已预留请求、结算结果和供应商用量按预留时的 UTC 日期汇总。 |
 | GET | `{KB}/metadata-fields` | – | `MetadataSchema` | |
 | PUT | `{KB}/metadata-fields` | `{ fields: MetadataFieldInput[], expected_schema_version }` | `MetadataSchema` | 422 超限 |
 | GET | `{KB}/tags?q=` | – | `{ tags: Array<{ name, count }> }` | 标签自动补全 |
@@ -181,6 +188,14 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 默认可见性为 `space_members`。创建 `restricted` 库时同事务授予创建者内容访问权；更新可见性不隐式授予权限。显式自授须提交 `confirm_self_grant: true`，否则 409 `self_grant_confirmation_required`，成功记录 `kb.access.self_grant`。`content_access` 在受限库生效，`download_original` 仅为有内容访问权的 Viewer 增加下载权限。名单只返回已授予成员记录，不包含未授予成员；授权页通过 `{S}/members` 分页选择。普通库详情与内容接口始终验证内容访问权。管理视图与名单不包含文档统计、检索通道、发布序号或索引就绪状态。空间总览、跨库批次与审计响应也须过滤或脱敏引用的内容，如文档标题、文件名和失败详情。
 
 Embedding 设置使用独立版本，更新和取消时传该接口 GET 的 `version`。冲突返回 `409 stale_settings_version`。`binding` 使用 `ModelBinding`。`dimensions` 为 1–4096，`distance` 为 `cosinesimil` 或 `l2`，`normalization` 为 `unit_l2` 或 `none`。`active`、`pending` 可为空或包含 `id`、`binding`、模型参数、`profile_hash`、`status`、`base_written`、`created_at`、`finished_at` 及可选 `failure_code`。有 `pending` 时轮询。`ready` 表示影子索引已追平、等待切换。切换完成后任务出现在 `active` 中。
+
+图谱抽取设置使用独立版本，缺省为 `{ version: 1, enabled: false, binding: null }`，写入冲突返回 `409 stale_settings_version`。启用或替换模型异步追补当前已发布有效切片。`graph_projection` 控制抽取设置，`graph_query` 控制按问句查询关系证据和检索的图谱通道，`graph_browse` 控制分页浏览与状态汇总。
+
+图谱分页默认 25 条，允许 1–50 条。由于不再可见的来源会在 PostgreSQL 回查时剔除，空页仍可能有下一页。使用返回的 `next_cursor` 继续当前筛选。
+
+`calls_today` 和 `input_bytes_today` 统计预算预留，`settled_calls_today` 统计已有调用结果的预留，`usage_reported_calls_today` 统计有供应商用量的调用。输入和输出 Token 只汇总已报告且有效的用量，无报告时为 `null`，明确报告的 0 保留为 0。
+
+图谱查询接受最长 1000 字符的实体名或问句以及 1–50 的 `top_k`。结果包含关系 ID、起点和终点实体、关系名、来源文档和切片 UUID、正文摘录、修订号、来源定位及零基 Unicode 字符区间。检索的 `hits[].channels.graph` 返回 `{ rank, score }`，其中 `score` 为匹配种子数。
 
 ### 3.5 文档、版本、切片、预览
 
@@ -268,7 +283,7 @@ PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`�
 |---|---|---|---|
 | POST | `{S}/search` | `SearchRequest` | `SearchResponse` |
 
-`real` 模式按 `search` 及相关检索能力位开放以下功能。图谱召回待接通。
+`real` 模式按 `search` 及相关检索能力位开放以下功能。具备 `graph_query` 且所选库均开启图谱时，可以使用图谱召回。
 
 - 支持 BM25 和已装配的向量通道，从当前空间显式选择 1–20 个可读活动库。`rerank=off` 使用融合排序；已装配重排时可选 `auto`。自动重排仅针对单库、有效绑定及当前外发已授权的候选，模型故障保留融合排序。调用前后都重新核验权限和版本。
 - `query` 首尾去空后最多 1000 字符，`top_k` 为 1–50，每个命中最多 1200 字符，截断时在诊断中标记。`highlights` 暂为空数组。单通道直接排序时 `score.fused` 为该通道原始分，走融合策略时为 RRF 分数。仅 `debug=true` 返回诊断；诊断排名只包含已复核的候选。请求服务端总期限 10 秒。
@@ -276,16 +291,7 @@ PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`�
 
 ### 3.8 图谱
 
-| 方法 | 路径 | 请求 | 响应 |
-|---|---|---|---|
-| GET | `{KB}/graph/stats` | – | `GraphStats` |
-| GET | `{KB}/graph/entities?q=&type=&hub=&cursor=&sort=degree:desc` | – | `Page<Entity>` |
-| GET | `{KB}/graph/entities/{entity_id}` | – | `EntityDetail` |
-| GET | `{KB}/graph/entities/{entity_id}/relations?cursor=` | – | `Page<Relation>` |
-| GET | `{KB}/graph/relations?q=&type=&cursor=` | – | `Page<Relation>` |
-| GET | `{KB}/graph/relations/{relation_id}` | – | `RelationDetail` |
-| GET | `{KB}/documents/{doc_id}/graph` | – | `DocumentGraph` |
-| GET | `{KB}/graph/entity-types` | – | `{ types: Array<{ name, count }> }` |
+图谱设置、问句查询、实体分页、关系证据与状态接口见 §3.4。实体和关系详情使用 `{KB}/graph/evidence`，分别传入当前实体规范名或关系 UUID。
 
 ### 3.9 MCP Token
 
@@ -724,7 +730,7 @@ export interface SearchHit {
   channels: {
     bm25?: { rank: number; score: number } | null;
     vector?: { rank: number; score: number } | null;
-    graph?: { rank: number; via_entities: string[] } | null;
+    graph?: { rank: number; score: number } | null;
   };
 }
 export interface DegradedReason { channel: SearchChannel | 'rerank' | 'embed_query'; code: string; message: string }
@@ -746,30 +752,19 @@ export interface SearchDiagnostics {
 export interface SearchResponse { hits: SearchHit[]; diagnostics?: SearchDiagnostics; request_id: string }
 
 // ===== src/api/types/graph.ts =====
-export interface EntityRef { id: ID; name: string; type: string }
-export interface Entity extends EntityRef {
-  kb_id: ID; normalized_name: string; aliases: string[];
-  degree: number; evidence_count: number; is_hub: boolean; updated_at: ISODateTime;
-}
-export interface Relation { id: ID; source: EntityRef; target: EntityRef; type: string; evidence_count: number; confidence?: number | null }
-export interface Evidence {
+export interface GraphQueryEvidence {
+  relation_id: ID; subject: string; relation: string; object: string;
   chunk_id: ID; document_id: ID; version_id: ID; document_title: string;
-  text: string; span?: [number, number] | null; locator: Locator;
-  extractor: { kind: 'llm' | 'rule'; model_id?: string; prompt_version?: string };
-  valid: boolean;   // false = 证据所在 Chunk 已停用/版本已失效（默认不显示）
+  revision: number; text: string; span: [number, number]; locator: Locator;
 }
-export interface EntityDetail extends Entity { evidence: Evidence[]; top_relations: Relation[] }
-export interface RelationDetail extends Relation { evidence: Evidence[] }
-export interface GraphStats {
-  entities: number; relations: number;
-  documents: { ready: number; pending: number; running: number; failed: number; budget_exceeded: number; disabled: number };
-  budget: { used_tokens_today: number; tokens_per_day: number; status: 'ok' | 'throttled' | 'exceeded' };
-  dictionary: { generation: number; loaded_at?: ISODateTime | null };
+export interface GraphQueryResult { items: GraphQueryEvidence[]; truncated: boolean }
+export interface GraphEvidencePage extends Page<GraphQueryEvidence> {
+  version_id?: ID; graph_status?: GraphStatus;
 }
-export interface DocumentGraph {
-  version_id: ID | null; graph_status: GraphStatus;
-  entities: Array<Entity & { evidence_in_document: number }>;
-  relations_count: number;
+export interface GraphStatusSummary {
+  documents: Record<GraphStatus, number>; calls_today: number; input_bytes_today: number;
+  settled_calls_today?: number; usage_reported_calls_today?: number;
+  input_tokens_today?: number | null; output_tokens_today?: number | null;
 }
 
 // ===== src/api/types/mcp.ts =====

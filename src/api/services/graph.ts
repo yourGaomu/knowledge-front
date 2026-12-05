@@ -5,6 +5,11 @@ import type {
   Entity,
   EntityDetail,
   GraphStats,
+  GraphQueryResult,
+  GraphEvidencePage,
+  GraphStatusSummary,
+  KbGraphSettings,
+  KbGraphSettingsUpdate,
   Page,
   Relation,
   RelationDetail,
@@ -22,6 +27,33 @@ export interface RelationListParams extends CursorParams {
 }
 
 export const graphApi = {
+  entityNames: (spaceId: string, kbId: string, params: CursorParams & { q?: string }) =>
+    http.get<Page<Pick<Entity, 'id' | 'name'>>>(`${kbBase(spaceId, kbId)}/graph/entities`, {
+      query: { ...params },
+    }),
+  status: (spaceId: string, kbId: string) =>
+    http.get<GraphStatusSummary>(`${kbBase(spaceId, kbId)}/graph/status`),
+  evidence: (
+    spaceId: string,
+    kbId: string,
+    params: CursorParams & { entity?: string; relation_id?: string },
+    docId?: string,
+  ) => {
+    const base = kbBase(spaceId, kbId);
+    const scope = docId ? `${base}/documents/${seg(docId)}` : base;
+    return http.get<GraphEvidencePage>(`${scope}/graph/evidence`, { query: { ...params } });
+  },
+  settings: (spaceId: string, kbId: string) =>
+    http.get<KbGraphSettings>(`${kbBase(spaceId, kbId)}/graph/settings`),
+
+  updateSettings: (spaceId: string, kbId: string, body: KbGraphSettingsUpdate) =>
+    http.put<KbGraphSettings>(`${kbBase(spaceId, kbId)}/graph/settings`, { body }),
+
+  query: (spaceId: string, kbId: string, query: string, topK = 20) =>
+    http.post<GraphQueryResult>(`${kbBase(spaceId, kbId)}/graph/query`, {
+      body: { query, top_k: topK },
+    }),
+
   stats: (spaceId: string, kbId: string) =>
     http.get<GraphStats>(`${kbBase(spaceId, kbId)}/graph/stats`),
 

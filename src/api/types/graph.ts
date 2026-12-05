@@ -1,6 +1,52 @@
 import type { Locator } from './chunk';
-import type { ID, ISODateTime } from './common';
+import type { ID, ISODateTime, Page } from './common';
 import type { GraphStatus } from './document';
+import type { ModelBinding } from './kb';
+
+export interface KbGraphSettings {
+  version: number; // 当前图谱设置版本。
+  enabled: boolean; // 是否为该库抽取证据。
+  binding: ModelBinding | null; // 批准端点、空间凭证和模型引用，关闭时为空。
+}
+
+export type KbGraphSettingsUpdate = Pick<KbGraphSettings, 'enabled' | 'binding'> & {
+  expected_settings_version: number; // 编辑时读取的设置版本。
+};
+
+export interface GraphQueryEvidence {
+  relation_id: ID;
+  subject: string;
+  relation: string;
+  object: string;
+  document_id: ID;
+  document_title: string;
+  version_id: ID;
+  chunk_id: ID;
+  revision: number;
+  text: string;
+  span: [number, number];
+  locator: Locator;
+}
+
+export interface GraphQueryResult {
+  items: GraphQueryEvidence[];
+  truncated: boolean;
+}
+
+export interface GraphEvidencePage extends Page<GraphQueryEvidence> {
+  version_id?: ID; // 当前生效文档版本，整库浏览省略。
+  graph_status?: GraphStatus; // 当前文档的抽取状态，整库浏览省略。
+}
+
+export interface GraphStatusSummary {
+  documents: Record<GraphStatus, number>; // 各抽取状态的当前文档数。
+  calls_today: number; // 当前库 UTC 日已预留的请求数。
+  input_bytes_today: number; // 当前库 UTC 日已预留的原文 UTF-8 字节数。
+  settled_calls_today?: number; // 今日已有调用结果的预留数。
+  usage_reported_calls_today?: number; // 今日供应商已报告 Token 用量的调用数。
+  input_tokens_today?: number | null; // 已报告的输入合计，无报告时为空。
+  output_tokens_today?: number | null; // 已报告的输出合计，无报告时为空。
+}
 
 export interface EntityRef {
   id: ID;

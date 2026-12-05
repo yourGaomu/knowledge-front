@@ -814,14 +814,14 @@ export default function KbListPage() {
           <Form.Item
             name="channelList"
             label="初始检索通道"
-            extra="当前版本仅开放 BM25 关键词发布与检索；开启向量或图谱将跳过 BM25 发布"
+            extra="创建后可在知识库设置中配置向量和图谱抽取。"
           >
             <Checkbox.Group
               options={[
                 { label: 'BM25 关键词', value: 'bm25' },
                 { label: '向量检索（暂未开放）', value: 'vector', disabled: true },
                 {
-                  label: '基础知识图谱（暂未开放）',
+                  label: '基础知识图谱（创建后配置）',
                   value: 'graph',
                   disabled: true,
                 },

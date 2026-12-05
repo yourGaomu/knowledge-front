@@ -27,7 +27,9 @@ export function KbLayout() {
     if (can('doc.view')) tabItems.push({ key: 'documents', label: '文档' });
     if (can('batch.view')) tabItems.push({ key: 'batches', label: '批次' });
     if (can('search.debug')) tabItems.push({ key: 'search', label: '检索调试' });
-    if (can('graph.view')) tabItems.push({ key: 'graph', label: '图谱' });
+    if ((features?.graph_query && content.data?.channels.graph) || can('graph.view')) {
+      tabItems.push({ key: 'graph', label: '图谱' });
+    }
     if (features?.metadata_schema) tabItems.push({ key: 'schema', label: '元数据字段' });
     if (can('kb.update_settings')) tabItems.push({ key: 'settings', label: '设置' });
   }

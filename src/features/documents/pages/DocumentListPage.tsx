@@ -380,7 +380,7 @@ export default function DocumentListPage() {
         );
       },
     },
-    ...(caps?.features.graph
+    ...(caps?.features.graph || caps?.features.graph_projection
       ? [
           {
             title: '图谱',
@@ -685,20 +685,24 @@ export default function DocumentListPage() {
                           { value: 'url', label: '网页导入' },
                         ]}
                       />
-                      <Select
-                        mode="multiple"
-                        allowClear
-                        placeholder="图谱状态"
-                        style={{ minWidth: 160 }}
-                        value={graphStatuses}
-                        onChange={setGraphStatuses}
-                        options={[
-                          { value: 'ready', label: '已就绪' },
-                          { value: 'running', label: '抽取中' },
-                          { value: 'failed', label: '抽取失败' },
-                          { value: 'budget_exceeded', label: '超出预算' },
-                        ]}
-                      />
+                      {(caps?.features.graph || caps?.features.graph_projection) && (
+                        <Select
+                          mode="multiple"
+                          allowClear
+                          placeholder="图谱状态"
+                          style={{ minWidth: 160 }}
+                          value={graphStatuses}
+                          onChange={setGraphStatuses}
+                          options={[
+                            { value: 'disabled', label: '未启用' },
+                            { value: 'pending', label: '待抽取' },
+                            { value: 'ready', label: '已就绪' },
+                            { value: 'running', label: '抽取中' },
+                            { value: 'failed', label: '抽取失败' },
+                            { value: 'budget_exceeded', label: '超出预算' },
+                          ]}
+                        />
+                      )}
                     </Space>
                     <MetadataFilterBuilder
                       schema={schemaQuery.data}

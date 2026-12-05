@@ -35,7 +35,7 @@ export default function KbOverviewPage() {
   const { data: caps } = useCapabilities();
   const documentsEnabled = can('doc.view');
   const canSettings = can('kb.update_settings');
-  const graphEnabled = Boolean(caps?.features.graph);
+  const graphEnabled = Boolean(caps?.features.graph_query);
 
   const settingsQuery = useQuery({
     queryKey: qk.kbSettings(spaceId, kbId),
@@ -179,14 +179,13 @@ export default function KbOverviewPage() {
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          {graphEnabled || kb.channels.graph ? (
+          {graphEnabled || caps?.features.graph_projection ? (
             <MetricCard
-              title="图谱实体 / 关系"
-              value={kb.channels.graph ? (kb.stats.graph_entities ?? 0) : '未启用'}
-              suffix={kb.channels.graph ? `/ ${kb.stats.graph_relations ?? 0} 关系` : undefined}
+              title="知识图谱"
+              value={kb.channels.graph ? '已配置' : '未启用'}
               subtitle={
                 kb.channels.graph
-                  ? 'Neo4j 溯源知识图谱'
+                  ? '可查询关系及来源证据'
                   : canSettings
                     ? '可在知识库设置开启'
                     : '当前版本未启用图谱'

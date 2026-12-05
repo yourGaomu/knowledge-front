@@ -125,9 +125,9 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
         (kb) =>
           kb.access.can_read_content &&
           kb.status === 'active' &&
-          (kb.channels.bm25 || kb.channels.vector || (caps?.features.graph && kb.channels.graph)),
+          (kb.channels.bm25 || kb.channels.vector || (caps?.features.graph_query && kb.channels.graph)),
       ),
-    [caps?.features.graph, kbsQuery.data?.items, routeKbId, routeKbQuery.data],
+    [caps?.features.graph_query, kbsQuery.data?.items, routeKbId, routeKbQuery.data],
   );
 
   useEffect(() => {
@@ -149,7 +149,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
     selectedKbObjs.map((kb) => kb.channels),
     {
       search: Boolean(caps?.features.search),
-      graph: Boolean(caps?.features.graph),
+      graph: Boolean(caps?.features.graph_query),
       rerank: Boolean(caps?.features.rerank),
       metadataSchema: Boolean(caps?.features.metadata_schema),
     },
@@ -347,7 +347,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
                     </Tag>
                   )}
                   {hit.channels.graph && (
-                    <Tag color="cyan">图谱 (via: {hit.channels.graph.via_entities.join('、')})</Tag>
+                    <Tag color="cyan">图谱 #{hit.channels.graph.rank}</Tag>
                   )}
                 </Space>
 

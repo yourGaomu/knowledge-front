@@ -33,7 +33,7 @@ const DocumentDetailPage = lazy(() => import('@/features/documents/pages/Documen
 const BatchListPage = lazy(() => import('@/features/batches/pages/BatchListPage'));
 const BatchDetailPage = lazy(() => import('@/features/batches/pages/BatchDetailPage'));
 const SearchDebugPage = lazy(() => import('@/features/search/pages/SearchDebugPage'));
-const GraphPage = lazy(() => import('@/features/graph/pages/GraphPage'));
+const GraphPage = lazy(() => import('@/features/graph/pages/GraphQueryPage'));
 const EntityDetailPage = lazy(() => import('@/features/graph/pages/EntityDetailPage'));
 const MetadataSchemaPage = lazy(
   () => import('@/features/metadata-schema/pages/MetadataSchemaPage'),
@@ -188,7 +188,7 @@ export function createAppRouter() {
             {
               path: 'graph',
               element: (
-                <RequirePermission perm="graph.view">
+                <RequirePermission perm="kb.view">
                   {withSuspense(<GraphPage />)}
                 </RequirePermission>
               ),

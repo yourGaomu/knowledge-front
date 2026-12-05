@@ -34,7 +34,7 @@ export interface SearchHit {
   channels: {
     bm25?: { rank: number; score: number } | null;
     vector?: { rank: number; score: number } | null;
-    graph?: { rank: number; via_entities: string[] } | null;
+    graph?: { rank: number; score: number } | null;
   };
 }
 

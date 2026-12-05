@@ -22,6 +22,7 @@ import { useBeforeUnload } from '@/hooks/useBeforeUnload';
 import { useCurrentKb } from '@/hooks/useCurrentKb';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import KbEmbeddingSettings from './KbEmbeddingSettings';
+import KbGraphSettings from './KbGraphSettings';
 
 interface RerankForm {
   enabled: boolean;
@@ -320,6 +321,7 @@ export default function KbSettingsPage() {
       {caps?.features.embedding_rebuild === true && (
         <KbEmbeddingSettings spaceId={spaceId} kbId={kbId} />
       )}
+      {caps?.features.graph_projection === true && <KbGraphSettings spaceId={spaceId} kbId={kbId} />}
     </Space>
   );
 }

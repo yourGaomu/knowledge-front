@@ -44,6 +44,7 @@ export const qk = {
   batchItems: (s: string, k: string, b: string, p?: object) =>
     ['spaces', s, 'kb', k, 'batch', b, 'items', p ?? {}] as const,
   graphStats: (s: string, k: string) => ['spaces', s, 'kb', k, 'graph', 'stats'] as const,
+  graphSettings: (s: string, k: string) => ['spaces', s, 'kb', k, 'graph', 'settings'] as const,
   entityTypes: (s: string, k: string) => ['spaces', s, 'kb', k, 'graph', 'entity-types'] as const,
   entities: (s: string, k: string, p?: object) =>
     ['spaces', s, 'kb', k, 'graph', 'entities', p ?? {}] as const,

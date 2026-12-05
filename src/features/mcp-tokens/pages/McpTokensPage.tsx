@@ -95,6 +95,9 @@ export default function McpTokensPage() {
   const canSelfManage = can('mcp.self_manage');
   const isSpaceManager = can('mcp.manage');
   const { data: caps } = useCapabilities();
+  const availableTools = MCP_TOOLS.filter(
+    (tool) => tool.value !== 'query_graph' || caps?.features.graph_query === true,
+  );
 
   const [scopeTab, setScopeTab] = useState<'mine' | 'all'>('mine');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -204,7 +207,7 @@ export default function McpTokensPage() {
       expires_in_days: 90,
       scopeMode: 'selected',
       kbIds: readableKbs.length > 0 ? [readableKbs[0]!.id] : [],
-      tools: MCP_TOOLS.map((t) => t.value),
+      tools: availableTools.map((t) => t.value),
       rate_limit_per_minute: 60,
       max_response_tokens: 4000,
     });
@@ -218,7 +221,7 @@ export default function McpTokensPage() {
       expires_in_days: null,
       scopeMode: token.kb_scope.mode,
       kbIds: token.kb_scope.kb_ids,
-      tools: token.tools,
+      tools: token.tools.filter((value) => availableTools.some((tool) => tool.value === value)),
       rate_limit_per_minute: token.rate_limit_per_minute,
       max_response_tokens: token.max_response_tokens,
     });
@@ -580,7 +583,7 @@ export default function McpTokensPage() {
           >
             <Checkbox.Group style={{ width: '100%' }}>
               <Space direction="vertical" size={6}>
-                {MCP_TOOLS.map((tool) => (
+                {availableTools.map((tool) => (
                   <Checkbox key={tool.value} value={tool.value}>
                     <Typography.Text code>{tool.label}</Typography.Text>{' '}
                     <Typography.Text type="secondary">{tool.desc}</Typography.Text>

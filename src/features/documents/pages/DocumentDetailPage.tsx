@@ -52,6 +52,7 @@ import { ChunkDrawer } from '@/features/chunks/components/ChunkDrawer';
 import { PreviewDrawer } from '@/features/preview/components/PreviewDrawer';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { useCurrentKb } from '@/hooks/useCurrentKb';
+import { GraphEvidenceBrowser } from '@/features/graph/components/GraphEvidenceBrowser';
 import { usePermission } from '@/hooks/usePermission';
 import { useUrlState } from '@/hooks/useUrlState';
 import { t } from '@/locales/zh-CN';
@@ -434,7 +435,8 @@ export default function DocumentDetailPage() {
     ? api.versionsApi.originalUrl(spaceId, kbId, activeVersion.id, 'attachment')
     : '';
   const uploadingReplacement = versionUploadInFlight(doc.latest_version);
-  const showGraphTab = Boolean(caps?.features.graph);
+  const browseGraph = Boolean(caps?.features.graph_browse && kb?.channels.graph);
+  const showGraphTab = browseGraph || Boolean(caps?.features.graph);
   const showMetadataForm = Boolean(caps?.features.metadata_schema);
   const showMetadataTab = showMetadataForm || doc.tags.length > 0;
   const visibleTabKeys = [
@@ -1035,8 +1037,10 @@ export default function DocumentDetailPage() {
               ? [
                   {
                     key: 'graph',
-                    label: '图谱实体',
-                    children: docGraphQuery.isLoading ? (
+                    label: '图谱证据',
+                    children: browseGraph ? (
+                      <GraphEvidenceBrowser key={docId} spaceId={spaceId} kbId={kbId} docId={docId} />
+                    ) : docGraphQuery.isLoading ? (
                       <Skeleton active />
                     ) : (
                       <Space direction="vertical" size={12} style={{ width: '100%' }}>
