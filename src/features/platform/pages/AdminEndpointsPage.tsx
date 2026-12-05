@@ -1,8 +1,10 @@
 import {
   EditOutlined,
+  CheckCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
+  StopOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +16,8 @@ import {
   Drawer,
   Form,
   Input,
+  Modal,
+  Popconfirm,
   Radio,
   Select,
   Space,
@@ -58,6 +62,7 @@ interface EndpointFormValues {
   status: 'active' | 'disabled';
   spacesMode: 'all' | 'selected';
   spaceIds: string[];
+  shared_api_key?: string;
 }
 
 export default function AdminEndpointsPage() {
@@ -66,6 +71,9 @@ export default function AdminEndpointsPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ModelEndpoint | null>(null);
+  const [testingEndpoint, setTestingEndpoint] = useState<ModelEndpoint | null>(null);
+  const [testCapability, setTestCapability] = useState<ModelCapability>('chat');
+  const [testModelID, setTestModelID] = useState('');
   const [form] = Form.useForm<EndpointFormValues>();
   const baseUrlWatch = Form.useWatch('base_url', form);
   const categoryWatch = Form.useWatch('category', form) ?? 'internal';
@@ -97,6 +105,7 @@ export default function AdminEndpointsPage() {
     onSuccess: async () => {
       message.success('模型端点已登记');
       setDrawerOpen(false);
+      form.resetFields();
       await queryClient.invalidateQueries({ queryKey: qk.admin.endpoints });
     },
     onError: (err) => {
@@ -111,10 +120,36 @@ export default function AdminEndpointsPage() {
       message.success('模型端点配置已更新');
       setDrawerOpen(false);
       setEditing(null);
+      form.resetFields();
       await queryClient.invalidateQueries({ queryKey: qk.admin.endpoints });
     },
     onError: (err) => {
       message.error(err instanceof Error ? err.message : '更新端点失败');
+    },
+  });
+
+  const revokeSharedCredentialMutation = useMutation({
+    mutationFn: (id: string) => api.adminApi.revokeSharedEndpointCredential(id),
+    onSuccess: async () => {
+      message.success('平台共享凭据已吊销');
+      await queryClient.invalidateQueries({ queryKey: qk.admin.endpoints });
+    },
+    onError: (err) => {
+      message.error(err instanceof Error ? err.message : '吊销平台共享凭据失败；请检查是否仍有知识库绑定');
+    },
+  });
+
+  const verifySharedCredentialMutation = useMutation({
+    mutationFn: ({ id, capability, model_id }: { id: string; capability: ModelCapability; model_id?: string }) =>
+      api.adminApi.verifySharedEndpointCredential(id, { capability, model_id }),
+    onSuccess: async (result) => {
+      if (result.ok) message.success(result.message);
+      else message.error(result.message);
+      setTestingEndpoint(null);
+      await queryClient.invalidateQueries({ queryKey: qk.admin.endpoints });
+    },
+    onError: (err) => {
+      message.error(err instanceof Error ? err.message : '平台共享凭证验证失败');
     },
   });
 
@@ -130,6 +165,7 @@ export default function AdminEndpointsPage() {
       status: 'active',
       spacesMode: 'all',
       spaceIds: [],
+      shared_api_key: '',
     });
     setDrawerOpen(true);
   };
@@ -146,6 +182,7 @@ export default function AdminEndpointsPage() {
       status: ep.status,
       spacesMode: ep.allowed_spaces.mode,
       spaceIds: ep.allowed_spaces.space_ids,
+      shared_api_key: '',
     });
     setDrawerOpen(true);
   };
@@ -171,6 +208,8 @@ export default function AdminEndpointsPage() {
               .filter(Boolean)
           : [],
     };
+    const sharedKey = v.shared_api_key?.trim();
+    if (sharedKey) payload.shared_api_key = sharedKey;
 
     if (editing) {
       updateMutation.mutate({ id: editing.id, body: payload });
@@ -246,14 +285,55 @@ export default function AdminEndpointsPage() {
       ),
     },
     {
+      title: '平台共享凭据',
+      dataIndex: 'shared_credential_available',
+      width: 145,
+      render: (available: boolean) =>
+        available ? <Tag color="green">已配置</Tag> : <Tag>未配置</Tag>,
+    },
+    {
       title: '操作',
       key: 'actions',
-      width: 90,
+      width: 230,
       render: (_, r) => (
         <Space size={4}>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>
             编辑
           </Button>
+          {r.shared_credential_available && (
+            <>
+              <Button
+                type="link"
+                size="small"
+                icon={<CheckCircleOutlined />}
+                loading={verifySharedCredentialMutation.isPending}
+                onClick={() => {
+                  setTestCapability(r.capabilities[0] ?? 'chat');
+                  setTestModelID('');
+                  setTestingEndpoint(r);
+                }}
+              >
+                测试 Key
+              </Button>
+              <Popconfirm
+                title="吊销平台共享凭据？"
+                description="若任意空间的知识库仍绑定此凭据，服务端会拒绝吊销。"
+                okText="确认吊销"
+                cancelText="取消"
+                onConfirm={() => revokeSharedCredentialMutation.mutate(r.id)}
+              >
+                <Button
+                  type="link"
+                  danger
+                  size="small"
+                  icon={<StopOutlined />}
+                  loading={revokeSharedCredentialMutation.isPending}
+                >
+                  吊销
+                </Button>
+              </Popconfirm>
+            </>
+          )}
         </Space>
       ),
     },
@@ -285,8 +365,8 @@ export default function AdminEndpointsPage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          title="当前管理已接通端点白名单；模型连通性测试与平台共享凭证尚未开放。"
-          description="端点登记不会自动启用模型调用。当前仅支持空间配置自己的凭证；请勿在此页面提交 API Key。"
+          title="平台共享凭证由平台管理员集中管理，并按已批准的端点空间范围共享。"
+          description="外部端点仍受各空间自己的外发授权约束。填写新 Key 会将密钥加密保存并绑定当前端点版本；留空不会修改已有密钥。密钥不会在页面再次显示；测试只发送固定合成样例。"
         />
         {endpointsQuery.isError ? (
           <ErrorState
@@ -309,11 +389,21 @@ export default function AdminEndpointsPage() {
         open={drawerOpen}
         title={editing ? `编辑端点 · ${editing.name}` : '登记平台模型端点'}
         width={560}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          form.resetFields();
+        }}
         destroyOnHidden
         extra={
           <Space>
-            <Button onClick={() => setDrawerOpen(false)}>取消</Button>
+            <Button
+              onClick={() => {
+                setDrawerOpen(false);
+                form.resetFields();
+              }}
+            >
+              取消
+            </Button>
             <Button
               type="primary"
               icon={<SaveOutlined />}
@@ -395,6 +485,31 @@ export default function AdminEndpointsPage() {
             />
           )}
 
+          {editing?.shared_credential_available && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title="端点版本变化会使旧共享凭据停止用于模型调用"
+              description="如果本次修改改变了端点安全配置，请同时填写新的共享 API Key 完成轮换；留空会保留旧密钥，但其旧版本绑定不会自动迁移。"
+            />
+          )}
+
+          <Form.Item
+            name="shared_api_key"
+            label={editing ? '平台共享 API Key（可选轮换）' : '平台共享 API Key（可选）'}
+            extra={editing?.shared_credential_available
+              ? '留空保持现有密钥；填写新 Key 后会在同一事务内按新端点版本加密轮换。'
+              : '仅本次提交，不会回显。留空表示各空间管理员自行提供 BYOK 凭据。'}
+            preserve={false}
+          >
+            <Input.Password
+              autoComplete="new-password"
+              maxLength={4096}
+              placeholder={editing?.shared_credential_available ? '留空保持现有密钥' : '仅本次提交，不会回显'}
+            />
+          </Form.Item>
+
           <Form.Item
             name="capabilities"
             label="支持能力"
@@ -436,6 +551,57 @@ export default function AdminEndpointsPage() {
 
         </Form>
       </Drawer>
+
+      <Modal
+        open={Boolean(testingEndpoint)}
+        title={testingEndpoint ? `测试平台共享凭证 · ${testingEndpoint.name}` : '测试平台共享凭证'}
+        okText="发送合成测试"
+        cancelText="取消"
+        confirmLoading={verifySharedCredentialMutation.isPending}
+        onOk={() => {
+          if (!testingEndpoint) return;
+          verifySharedCredentialMutation.mutate({
+            id: testingEndpoint.id,
+            capability: testCapability,
+            model_id: testModelID.trim() || undefined,
+          });
+        }}
+        onCancel={() => setTestingEndpoint(null)}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Alert
+            type="info"
+            showIcon
+            title="只向已批准端点发送固定合成样例，不包含知识库正文。"
+            description="外部供应商可能按其定价统计该次调用。"
+          />
+          <div>
+            <Typography.Text strong>测试能力</Typography.Text>
+            <Select
+              aria-label="测试能力"
+              style={{ width: '100%', marginTop: 6 }}
+              value={testCapability}
+              options={(testingEndpoint?.capabilities ?? []).map((capability) => ({
+                value: capability,
+                label: CAPABILITY_OPTIONS.find((option) => option.value === capability)?.label ?? capability,
+              }))}
+              onChange={(value: ModelCapability) => setTestCapability(value)}
+            />
+          </div>
+          <div>
+            <Typography.Text strong>测试模型（可选）</Typography.Text>
+            <Input
+              aria-label="共享凭证测试模型"
+              maxLength={200}
+              value={testModelID}
+              onChange={(event) => setTestModelID(event.target.value)}
+              placeholder="留空使用适配器默认测试模型"
+              style={{ marginTop: 6 }}
+            />
+          </div>
+        </Space>
+      </Modal>
     </div>
   );
 }

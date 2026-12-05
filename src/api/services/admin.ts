@@ -4,6 +4,8 @@ import type {
   AdminSpace,
   AdminUser,
   CursorParams,
+  CredentialProbeOptions,
+  CredentialVerifyResult,
   HealthReport,
   InvitationCreateResult,
   ModelEndpoint,
@@ -64,6 +66,12 @@ export const adminApi = {
 
   updateEndpoint: (id: string, body: Partial<ModelEndpointInput>) =>
     http.patch<ModelEndpoint>(`${API_PREFIX}/admin/model-endpoints/${seg(id)}`, {
+      body,
+    }),
+  revokeSharedEndpointCredential: (id: string) =>
+    http.del<void>(`${API_PREFIX}/admin/model-endpoints/${seg(id)}/shared-credential`),
+  verifySharedEndpointCredential: (id: string, body?: CredentialProbeOptions) =>
+    http.post<CredentialVerifyResult>(`${API_PREFIX}/admin/model-endpoints/${seg(id)}/shared-credential/verify`, {
       body,
     }),
 

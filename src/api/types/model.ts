@@ -20,6 +20,7 @@ export interface ModelEndpoint {
   status: 'active' | 'disabled';
   allowed_spaces: { mode: 'all' | 'selected'; space_ids: ID[] };
   internal_cidrs: string[];
+  shared_credential_available: boolean;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 }
@@ -33,6 +34,8 @@ export interface ModelEndpointInput {
   status: 'active' | 'disabled';
   allowed_spaces: ModelEndpoint['allowed_spaces'];
   internal_cidrs: string[];
+  /** 仅平台管理员可选配置的平台共享 API Key，仅在本次请求中提交。 */
+  shared_api_key?: string;
 }
 
 export interface SpaceEndpointView {

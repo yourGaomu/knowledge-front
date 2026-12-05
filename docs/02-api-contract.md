@@ -315,13 +315,13 @@ PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`�
 | GET | `{S}/model-endpoints` | – | `SpaceEndpointView[]`（平台批准给本空间的端点） |
 | GET | `{S}/egress-policy` | – | `EgressPolicy` |
 | PUT | `{S}/egress-policy` | `EgressPolicyUpdate` | `EgressPolicy` |
-| GET | `{S}/credentials` | – | `Credential[]`（当前返回空间自有凭证，未吊销项优先，最多 300 条） |
+| GET | `{S}/credentials` | – | `Credential[]`（空间自有凭证及当前端点范围内的平台共享凭证，未吊销项优先，最多 300 条） |
 | POST | `{S}/credentials` | `{ endpoint_id, name, api_key, verify?, endpoint_version?, capability?, model_id? }` | `201 Credential` |
 | POST | `{S}/credentials/{id}/verify` | 可选 `{ capability?, model_id? }` | `CredentialVerifyResult` |
 | POST | `{S}/credentials/{id}/rotate` | `{ api_key, verify?, endpoint_version?, capability?, model_id? }` | `Credential` |
 | DELETE | `{S}/credentials/{id}` | – | `Credential(status=revoked)`；409 `credential_in_use`（`details.bindings`） |
 
-空间 Owner/Admin 使用浏览器会话访问这些接口，服务端装载密钥环后启用 `byok` 能力。外部调用需要空间开关与当前端点版本的能力授权，企业内网调用受平台批准的内网范围限制。每个空间最多保留 200 个未吊销凭证。验证只发送合成样例，可指定服务实际支持的模型；要求先验证的创建或轮换失败时不提交新 Key。端点版本变化后，授权需重新选择。凭证 `bindings_count` 统计当前库重排配置中的引用，吊销或换绑到不同端点版本前须先解除引用。平台共享凭证待接入。
+空间 Owner/Admin 使用浏览器会话访问这些接口，服务端装载密钥环后启用 `byok` 能力。外部调用需要空间开关与当前端点版本的能力授权，企业内网调用受平台批准的内网范围限制。每个空间最多保留 200 个未吊销自有凭证；平台共享凭证由平台管理员集中管理，空间端只读展示和选择。验证只发送合成样例，可指定服务实际支持的模型；要求先验证的创建或轮换失败时不提交新 Key。端点版本变化后，授权需重新选择；平台共享凭证不会自动迁移到新端点版本。凭证 `bindings_count` 统计重排、活动/待处理 Embedding 及图谱配置中的知识库引用；仍被任何空间引用时不允许吊销。
 
 ### 3.11 审计
 
@@ -341,9 +341,11 @@ PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`�
 | POST | `/api/v1/admin/spaces/{id}/owner-invitation` | `{ owner_email }` | `201 InvitationCreateResult`（仅 `pending_owner`，撤销旧邀请） |
 | GET | `/api/v1/admin/users?q=&status=&cursor=` | – | `Page<AdminUser>` |
 | PATCH | `/api/v1/admin/users/{id}` | `{ status?: 'active'\|'disabled', platform_role?: PlatformRole }` | `AdminUser`（409 `last_platform_admin` 或 `owner_transfer_required`，后者含 `details.spaces: Array<{ space_id, space_name }>`） |
-| GET | `/api/v1/admin/model-endpoints` | – | `ModelEndpoint[]` |
-| POST | `/api/v1/admin/model-endpoints` | `ModelEndpointInput` | `201 ModelEndpoint` |
-| PATCH | `/api/v1/admin/model-endpoints/{id}` | `Partial<ModelEndpointInput>`（改 `base_url` → 生成新 version） | `ModelEndpoint` |
+| GET | `/api/v1/admin/model-endpoints` | – | `ModelEndpoint[]`（含 `shared_credential_available` 布尔值，不返回密钥摘要或密文） |
+| POST | `/api/v1/admin/model-endpoints` | `ModelEndpointInput`（可选 `shared_api_key`） | `201 ModelEndpoint` |
+| PATCH | `/api/v1/admin/model-endpoints/{id}` | `Partial<ModelEndpointInput>`（可选 `shared_api_key` 用于轮换；端点字段变更会递增版本，密钥单独轮换不改端点版本） | `ModelEndpoint` |
+| DELETE | `/api/v1/admin/model-endpoints/{id}/shared-credential` | – | `204`；仍有任意知识库绑定时返回 `409 credential_in_use` |
+| POST | `/api/v1/admin/model-endpoints/{id}/shared-credential/verify` | 可选 `{ capability?, model_id? }` | `CredentialVerifyResult`；只发送固定合成样例 |
 
 | GET | `/api/v1/admin/health` | – | `HealthReport` |
 | GET | `/api/v1/admin/runtime-config` | – | `RuntimeConfig`（仅返回限额、开关和资源摘要，不返回任何凭证） |
@@ -812,6 +814,7 @@ export interface ModelEndpoint {
   status: 'active' | 'disabled';
   allowed_spaces: { mode: 'all' | 'selected'; space_ids: ID[] };
   internal_cidrs: string[];
+  shared_credential_available: boolean;
   created_at: ISODateTime; updated_at: ISODateTime;
 }
 export interface ModelEndpointInput {
@@ -819,6 +822,7 @@ export interface ModelEndpointInput {
   capabilities: ModelCapability[]; status: 'active' | 'disabled';
   allowed_spaces: ModelEndpoint['allowed_spaces'];
   internal_cidrs: string[];  // internal 必填私有网段；external 必须为空数组
+  shared_api_key?: string;   // 仅平台管理员提交；只接受本次写入，服务端加密且永不回显
 }
 export interface SpaceEndpointView {
   id: ID; name: string; adapter: EndpointAdapter; host: string; category: 'external' | 'internal';
