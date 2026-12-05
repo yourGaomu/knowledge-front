@@ -21,7 +21,7 @@ export function GraphEntityBrowser({ spaceId, kbId }: { spaceId: string; kbId: s
         layout="inline"
         onFinish={({ name }) => setQuery(name?.trim() ?? '')}
       >
-          <Form.Item name="name" label="实体名称或别名">
+        <Form.Item name="name" label="实体名称或别名">
           <Input allowClear maxLength={256} />
         </Form.Item>
         <Button htmlType="submit">筛选</Button>
