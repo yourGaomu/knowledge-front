@@ -856,7 +856,7 @@ export interface AuditLog {
   resource: { type: string; id: ID | null; name?: string | null };
   result: 'success' | 'denied' | 'failed';
   ip?: string | null; user_agent?: string | null;
-  details?: Record<string, string | number | boolean | null>;   // 不含密钥/正文
+  details?: Record<string, unknown>;   // 结构化脱敏摘要；不含密钥/正文
 }
 export interface AuditQuery extends CursorParams {
   from?: ISODateTime; to?: ISODateTime;

@@ -15,7 +15,7 @@ export interface AuditLog {
   result: 'success' | 'denied' | 'failed';
   ip?: string | null;
   user_agent?: string | null;
-  details?: Record<string, string | number | boolean | null>;
+  details?: Record<string, unknown>;
 }
 
 export interface AuditQuery extends CursorParams {
