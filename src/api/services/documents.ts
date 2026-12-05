@@ -46,6 +46,8 @@ export const documentsApi = {
         settings: opts.resumable,
         title: opts.meta?.title,
         tags: opts.meta?.tags,
+        builtin: opts.meta?.builtin,
+        metadata: opts.meta?.metadata,
       });
     }
     const fields: Record<string, string> = {};

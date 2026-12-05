@@ -14,6 +14,8 @@ describe('分片上传', () => {
     const options = {
       url: '/upload-sessions', file: new File(['abcdef'], 'fixture.txt'),
       settings: { part_bytes: 2, parallel_parts: 2 }, batchId: 'batch', batchItem: 1,
+      builtin: { doc_type: 'policy', source: 'manual' },
+      metadata: { department: 'finance', confidential: true },
       onProgress: vi.fn(),
     };
     const release: Array<() => void> = [];
@@ -31,7 +33,7 @@ describe('分片上传', () => {
         'fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603',
         '21e721c35a5823fdb452fa2f9f0a612c74fb952e06927489c6b27a43b817bed4',
         '4ca669ac3713d1f4aea07dae8dcc0d1c9867d27ea82a3ba4e6158a42206f959b',
-      ] }),
+      ], builtin: options.builtin, metadata: options.metadata }),
     }));
     expect(http.post).toHaveBeenCalledTimes(1);
     release.forEach((resolve) => resolve());

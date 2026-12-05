@@ -4,6 +4,7 @@ import { ApiError } from './errors';
 import { http } from './http';
 import { seg } from './paths';
 import { uploadBinaryPart } from './upload';
+import type { DocumentBuiltinMetadata, MetadataValue } from './types';
 
 export interface ResumableUploadSettings {
   part_bytes: number; // 原件的固定分片字节数。
@@ -19,6 +20,8 @@ interface Options {
   documentId?: string; // 换版目标文档 UUID，首次导入时不传。
   title?: string; // 首次导入的标题覆盖值。
   tags?: string[]; // 首次导入的文档标签。
+  builtin?: DocumentBuiltinMetadata; // 首次导入的内置文档元数据。
+  metadata?: Record<string, MetadataValue>; // 首次导入的知识库自定义元数据。
   acknowledge?: boolean; // 换版时是否确认旧人工修改不继承。
   signal?: AbortSignal; // 取消等待或正在进行的上传请求。
   onProgress?: (loaded: number, total: number) => void; // 字节级文件合计进度。
@@ -60,6 +63,8 @@ export async function uploadResumable<T>(opts: Options): Promise<T> {
       batch_item: opts.batchItem,
       title: opts.title,
       tags: opts.tags,
+      builtin: opts.builtin,
+      metadata: opts.metadata,
       acknowledge: opts.acknowledge,
     },
     signal,
