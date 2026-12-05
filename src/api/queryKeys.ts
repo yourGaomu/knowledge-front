@@ -12,8 +12,6 @@ export const qk = {
   kbManagement: (s: string, k: string) => ['spaces', s, 'kb', k, 'management'] as const,
   kbAccess: (s: string, k: string) => ['spaces', s, 'kb', k, 'access'] as const,
   kbSettings: (s: string, k: string) => ['spaces', s, 'kb', k, 'settings'] as const,
-  reindexJob: (s: string, k: string, j: string) =>
-    ['spaces', s, 'kb', k, 'reindex-job', j] as const,
   metadataFields: (s: string, k: string) => ['spaces', s, 'kb', k, 'metadata-fields'] as const,
   kbTags: (s: string, k: string, q?: string) => ['spaces', s, 'kb', k, 'tags', q ?? ''] as const,
   documents: (s: string, k: string, p?: object) =>
@@ -37,6 +35,8 @@ export const qk = {
     ['spaces', s, 'kb', k, 'chunk', c, 'context', before, after] as const,
   ir: (s: string, k: string, v: string, from = 0) =>
     ['spaces', s, 'kb', k, 'version', v, 'ir', from] as const,
+  pdfPreview: (s: string, k: string, v: string) =>
+    ['spaces', s, 'kb', k, 'version', v, 'preview', 'pdf'] as const,
   batches: (s: string, k: string, p?: object) =>
     ['spaces', s, 'kb', k, 'batches', p ?? {}] as const,
   batch: (s: string, k: string, b: string) => ['spaces', s, 'kb', k, 'batch', b] as const,

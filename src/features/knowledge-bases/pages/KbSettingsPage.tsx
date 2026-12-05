@@ -4,392 +4,316 @@ import {
   App as AntdApp,
   Button,
   Card,
-  Checkbox,
   Form,
   Input,
   InputNumber,
-  Progress,
   Select,
   Skeleton,
   Space,
   Switch,
   Tag,
-  Typography,
 } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { api, qk } from '@/api';
-import type { KbSettings, ReindexJob } from '@/api/types';
-import { Can, ConfirmDangerModal, ErrorState } from '@/components';
+import { Link } from 'react-router';
+import { ApiError, api, qk } from '@/api';
+import type { KbRerankSettings, KbSettings } from '@/api/types';
+import { ErrorState } from '@/components';
 import { useBeforeUnload } from '@/hooks/useBeforeUnload';
 import { useCurrentKb } from '@/hooks/useCurrentKb';
 
+interface RerankForm {
+  enabled: boolean;
+  endpointId?: string;
+  credentialId?: string;
+  modelId?: string;
+  candidateLimit: number;
+  maxChars: number;
+  timeoutMs: number;
+}
+
+function fromSettings(settings: KbSettings): RerankForm {
+  const rank = settings.rerank;
+  return {
+    enabled: rank.enabled,
+    endpointId: rank.binding?.endpoint_id,
+    credentialId: rank.binding?.credential_id,
+    modelId: rank.binding?.model_id,
+    candidateLimit: rank.candidate_limit,
+    maxChars: rank.max_chars_per_candidate,
+    timeoutMs: rank.timeout_ms,
+  };
+}
+
 export default function KbSettingsPage() {
-  const { spaceId, kbId, data: kb } = useCurrentKb();
-  const navigate = useNavigate();
+  const { spaceId, kbId } = useCurrentKb();
   const queryClient = useQueryClient();
   const { message, modal } = AntdApp.useApp();
-
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<RerankForm>();
   const [dirty, setDirty] = useState(false);
-  const [activeReindexId, setActiveReindexId] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-
+  const [expectedVersion, setExpectedVersion] = useState<number | null>(null);
+  const [unbinding, setUnbinding] = useState(false);
+  const endpointId = Form.useWatch('endpointId', form);
   useBeforeUnload(dirty);
 
-  const settingsQuery = useQuery({
+  const settings = useQuery({
     queryKey: qk.kbSettings(spaceId, kbId),
     queryFn: () => api.kbApi.getSettings(spaceId, kbId),
     enabled: Boolean(spaceId && kbId),
   });
-
-  const endpointsQuery = useQuery({
+  const endpoints = useQuery({
     queryKey: qk.spaceEndpoints(spaceId),
     queryFn: () => api.modelsApi.listEndpoints(spaceId),
     enabled: Boolean(spaceId),
   });
-
-  const credentialsQuery = useQuery({
+  const credentials = useQuery({
     queryKey: qk.credentials(spaceId),
     queryFn: () => api.modelsApi.listCredentials(spaceId),
     enabled: Boolean(spaceId),
   });
-
-  const egressQuery = useQuery({
+  const policy = useQuery({
     queryKey: qk.egress(spaceId),
     queryFn: () => api.modelsApi.getEgressPolicy(spaceId),
     enabled: Boolean(spaceId),
   });
 
-  const reindexQuery = useQuery({
-    queryKey: qk.reindexJob(spaceId, kbId, activeReindexId ?? ''),
-    queryFn: () => api.kbApi.getReindexJob(spaceId, kbId, activeReindexId!),
-    enabled: Boolean(activeReindexId),
-    refetchInterval: (q) => (q.state.data?.status === 'running' ? 5000 : false),
-  });
+  useEffect(() => {
+    form.resetFields();
+    setDirty(false);
+    setExpectedVersion(null);
+  }, [form, spaceId, kbId]);
 
   useEffect(() => {
-    if (settingsQuery.data) {
-      form.setFieldsValue(settingsQuery.data);
-      setDirty(false);
+    if (settings.data && !dirty) {
+      form.setFieldsValue(fromSettings(settings.data));
+      setExpectedVersion(settings.data.version);
     }
-  }, [form, settingsQuery.data]);
+  }, [form, settings.data, dirty]);
 
-  const saveMutation = useMutation({
-    mutationFn: (nextSettings: KbSettings) =>
+  const save = useMutation({
+    mutationFn: (rerank: Omit<KbRerankSettings, 'version'>) =>
       api.kbApi.updateSettings(spaceId, kbId, {
-        ...nextSettings,
-        expected_settings_version: settingsQuery.data!.version,
+        expected_settings_version: expectedVersion!,
+        rerank,
       }),
-    onSuccess: (res) => {
+    onSuccess: ({ settings: updated }) => {
+      queryClient.setQueryData(qk.kbSettings(spaceId, kbId), updated);
       setDirty(false);
-      message.success('知识库设置已保存');
-      if (res.reindex_job) {
-        setActiveReindexId(res.reindex_job.id);
+      message.success('知识库重排设置已保存');
+      void queryClient.invalidateQueries({ queryKey: qk.credentials(spaceId) });
+    },
+    onError: (error) => {
+      message.error(error instanceof Error ? error.message : '保存重排设置失败');
+      if (error instanceof ApiError && error.code === 'stale_settings_version') {
+        void settings.refetch();
       }
-      void queryClient.invalidateQueries({ queryKey: qk.kb(spaceId, kbId) });
-      void queryClient.invalidateQueries({ queryKey: qk.kbSettings(spaceId, kbId) });
-    },
-    onError: (err) => message.error(err instanceof Error ? err.message : '保存失败'),
-  });
-
-  const archiveMutation = useMutation({
-    mutationFn: () =>
-      kb?.status === 'archived'
-        ? api.kbApi.unarchive(spaceId, kbId)
-        : api.kbApi.archive(spaceId, kbId),
-    onSuccess: () => {
-      message.success(kb?.status === 'archived' ? '已恢复知识库' : '已归档知识库');
-      void queryClient.invalidateQueries({ queryKey: qk.kb(spaceId, kbId) });
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: () => api.kbApi.remove(spaceId, kbId, kb!.name),
-    onSuccess: () => {
-      setDeleteOpen(false);
-      message.success('已提交删除任务');
-      navigate(`/s/${spaceId}/kb`, { replace: true });
-    },
-  });
-
-  if (settingsQuery.isLoading) {
-    return <Skeleton active paragraph={{ rows: 10 }} />;
-  }
-  if (settingsQuery.isError || !settingsQuery.data) {
-    return <ErrorState error={settingsQuery.error} onRetry={() => void settingsQuery.refetch()} />;
+  if (settings.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
+  if (settings.isError || !settings.data) {
+    return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   }
 
-  const current = settingsQuery.data;
-  const endpoints = endpointsQuery.data ?? [];
-  const creds = credentialsQuery.data ?? [];
-  const egress = egressQuery.data;
+  const current = settings.data;
+  const availableEndpoints = (endpoints.data ?? []).filter((item) =>
+    item.capabilities.includes('rerank'),
+  );
+  const selectedEndpoint = availableEndpoints.find((item) => item.id === endpointId);
+  const availableCredentials = (credentials.data ?? []).filter(
+    (item) =>
+      item.status === 'active' &&
+      item.endpoint_id === endpointId &&
+      selectedEndpoint?.version != null &&
+      item.endpoint_version === selectedEndpoint.version,
+  );
+  const externalGranted =
+    selectedEndpoint?.category !== 'external' ||
+    Boolean(
+      policy.data?.external_enabled &&
+      policy.data.grants.some(
+        (grant) =>
+          grant.endpoint_id === endpointId &&
+          grant.endpoint_version === selectedEndpoint.version &&
+          grant.capabilities.includes('rerank'),
+      ),
+    );
+  const queryError = endpoints.error || credentials.error || policy.error;
 
-  const isEndpointAuthorized = (epId?: string) => {
-    if (!epId) return true;
-    const ep = endpoints.find((e) => e.id === epId);
-    if (!ep || ep.category === 'internal') return true;
-    return Boolean(egress?.external_enabled);
-  };
-
-  const handleFinish = (values: KbSettings) => {
-    const merged: KbSettings = {
-      ...current,
-      ...values,
-      chunking: { ...values.chunking, keep_table_rows: true },
-    };
-    const embedChanged =
-      JSON.stringify(current.embedding?.endpoint_id) !== JSON.stringify(merged.embedding?.endpoint_id) ||
-      current.embedding?.model_id !== merged.embedding?.model_id ||
-      current.embedding?.dimension !== merged.embedding?.dimension ||
-      current.embedding?.distance !== merged.embedding?.distance;
-
-    if (embedChanged) {
-      modal.confirm({
-        title: '修改 Embedding Profile 将触发全库索引重建',
-        content:
-          '向量空间变更后，系统将在后台按新 Profile 重建全部向量索引；重建完成切换前，旧版本索引仍可继续服务检索。确认保存吗？',
-        onOk: () => saveMutation.mutateAsync(merged).then(() => undefined),
-      });
-    } else {
-      saveMutation.mutate(merged);
+  const submit = (values: RerankForm) => {
+    const modelId = values.modelId?.trim();
+    const stored = current.rerank.binding;
+    const keepStored =
+      stored &&
+      stored.endpoint_id === values.endpointId &&
+      stored.credential_id === values.credentialId &&
+      stored.model_id === modelId;
+    const selectedCredential = availableCredentials.find((item) => item.id === values.credentialId);
+    const binding =
+      selectedEndpoint && selectedCredential && modelId
+        ? {
+            endpoint_id: selectedEndpoint.id,
+            endpoint_version: selectedEndpoint.version,
+            credential_id: selectedCredential.id,
+            model_id: modelId,
+          }
+        : keepStored
+          ? stored
+          : null;
+    if (
+      values.enabled &&
+      (!binding || !selectedEndpoint || !selectedCredential || !externalGranted)
+    ) {
+      message.error('请选择符合当前端点版本的凭证，并确认已授予重排外发能力');
+      return;
     }
-  };
 
-  const job: ReindexJob | undefined = reindexQuery.data;
+    const next = {
+      enabled: values.enabled,
+      binding,
+      candidate_limit: values.candidateLimit,
+      max_chars_per_candidate: values.maxChars,
+      timeout_ms: values.timeoutMs,
+    };
+    const changedExternalBinding =
+      values.enabled &&
+      selectedEndpoint?.category === 'external' &&
+      (!current.rerank.enabled ||
+        !keepStored ||
+        stored?.endpoint_version !== binding?.endpoint_version);
+    if (changedExternalBinding) {
+      modal.confirm({
+        title: '确认启用外部模型重排',
+        content: `单库检索选择自动重排时，查询及获授权的候选切片会发送至 ${selectedEndpoint.host}。`,
+        okText: '确认保存',
+        onOk: () => save.mutateAsync(next).then(() => undefined),
+      });
+      return;
+    }
+    save.mutate(next);
+  };
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {job && (
+      <Card title="知识库模型设置">
         <Alert
-          type={job.status === 'failed' ? 'error' : job.status === 'completed' ? 'success' : 'info'}
+          style={{ marginBottom: 16 }}
+          type="info"
+          title="重排仅在单库检索选择「自动」时执行。"
+          description="Embedding 和分词仍由部署配置管理。"
           showIcon
-          title={`索引重建任务（${job.status}）`}
-          description={
-            <Progress
-              percent={
-                job.progress.total_chunks > 0
-                  ? Math.round((job.progress.done_chunks / job.progress.total_chunks) * 100)
-                  : 0
-              }
-              size="small"
-            />
-          }
         />
-      )}
-
-      <Form
-        form={form}
-        layout="vertical"
-        onValuesChange={() => setDirty(true)}
-        onFinish={handleFinish}
-      >
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Card title="1. 检索通道开关">
-            <Space size={24} wrap>
-              <Form.Item name={['channels', 'bm25']} label="BM25 关键词" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-              <Form.Item name={['channels', 'vector']} label="向量检索" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-              <Form.Item name={['channels', 'graph']} label="基础知识图谱" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-            </Space>
-          </Card>
-
-          <Card title="2. 解析、OCR 与可选 VLM">
-            <Space size={24} wrap>
-              <Form.Item name={['parsing', 'ocr_enabled']} label="启用扫描件 OCR" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-              <Form.Item name={['parsing', 'vlm_enabled']} label="启用可选 VLM 页面理解" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-            </Space>
-            <Form.Item name={['parsing', 'ocr_languages']} label="OCR 识别语言">
+        {queryError && (
+          <ErrorState
+            error={queryError}
+            onRetry={() => {
+              void endpoints.refetch();
+              void credentials.refetch();
+              void policy.refetch();
+            }}
+          />
+        )}
+        {selectedEndpoint?.category === 'external' && !externalGranted && (
+          <Alert
+            style={{ marginBottom: 16 }}
+            type="warning"
+            showIcon
+            title={
+              <span>
+                当前端点版本尚未授权重排。<Link to={`/s/${spaceId}/models`}>前往空间外发设置</Link>
+              </span>
+            }
+          />
+        )}
+        {dirty && expectedVersion !== null && expectedVersion !== current.version && (
+          <Alert
+            style={{ marginBottom: 16 }}
+            type="warning"
+            showIcon
+            title="其他人已修改此设置。"
+            action={
+              <Button size="small" onClick={() => setDirty(false)}>
+                加载最新设置
+              </Button>
+            }
+          />
+        )}
+        <Form<RerankForm>
+          form={form}
+          layout="vertical"
+          onValuesChange={(changed: Partial<RerankForm>) => {
+            if ('endpointId' in changed) form.setFieldValue('credentialId', undefined);
+            setDirty(true);
+          }}
+          onFinish={(values) => submit(values)}
+        >
+          <Form.Item name="enabled" label="允许自动重排" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Space wrap size={16}>
+            <Form.Item name="endpointId" label="重排端点">
               <Select
-                mode="multiple"
-                style={{ maxWidth: 360 }}
-                options={[
-                  { value: 'chi_sim', label: '简体中文 (chi_sim)' },
-                  { value: 'eng', label: '英文 (eng)' },
-                ]}
+                style={{ width: 260 }}
+                loading={endpoints.isLoading}
+                options={availableEndpoints.map((item) => ({ value: item.id, label: item.name }))}
               />
             </Form.Item>
-          </Card>
-
-          <Card title="3. 分块策略（仅对后续新入库/重解析生效）">
-            <Space size={16} wrap>
-              <Form.Item name={['chunking', 'max_chars']} label="单块最大字符数">
-                <InputNumber min={200} max={4000} />
-              </Form.Item>
-              <Form.Item name={['chunking', 'overlap_chars']} label="重叠字符数">
-                <InputNumber min={0} max={500} />
-              </Form.Item>
-              <Form.Item
-                name={['chunking', 'prepend_heading_path']}
-                label="检索文本前置章节路径"
-                valuePropName="checked"
-              >
-                <Switch />
-              </Form.Item>
-              <Form.Item label="表格行完整性保护">
-                <Checkbox checked disabled>
-                  强制完整行与续表表头（V1 锁定）
-                </Checkbox>
-              </Form.Item>
-            </Space>
-          </Card>
-
-          <Card title="4. Embedding Profile 与分词配置">
-            <Alert
-              type="info"
-              style={{ marginBottom: 12 }}
-              title={`中文分词：${current.analyzer_profile.label} · 预处理版本：${current.embedding?.preprocess_version ?? 'prep-v1'}`}
-              description={
-                current.embedding?.fingerprint && (
-                  <Typography.Text className="mk-mono" style={{ fontSize: 12 }}>
-                    Profile 摘要：{current.embedding.fingerprint}
-                  </Typography.Text>
-                )
-              }
-            />
-            <Space size={16} wrap>
-              <Form.Item name={['embedding', 'endpoint_id']} label="Embedding 端点">
-                <Select
-                  style={{ width: 260 }}
-                  options={endpoints
-                    .filter((e) => e.capabilities.includes('embedding'))
-                    .map((e) => ({
-                      value: e.id,
-                      label: `${e.name} (${e.category === 'internal' ? '内网' : '外部'})`,
-                    }))}
-                />
-              </Form.Item>
-              <Form.Item name={['embedding', 'credential_id']} label="绑定凭证">
-                <Select
-                  style={{ width: 240 }}
-                  options={creds.map((c) => ({
-                    value: c.id,
-                    label: `${c.name} (${c.masked_key})`,
-                  }))}
-                />
-              </Form.Item>
-              <Form.Item name={['embedding', 'model_id']} label="模型 ID">
-                <Input placeholder="bge-m3" />
-              </Form.Item>
-              <Form.Item name={['embedding', 'dimension']} label="维度">
-                <InputNumber min={128} max={4096} />
-              </Form.Item>
-              <Form.Item name={['embedding', 'distance']} label="距离度量">
-                <Select
-                  style={{ width: 150 }}
-                  options={[
-                    { value: 'cosine', label: 'Cosine' },
-                    { value: 'l2', label: 'L2' },
-                    { value: 'inner_product', label: 'Inner Product' },
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item name={['embedding', 'normalize']} label="归一化" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-            </Space>
-            {!isEndpointAuthorized(current.embedding?.endpoint_id) && (
-              <Alert
-                type="warning"
-                showIcon
-                title={
-                  <span>
-                    所选外部端点尚未在空间外发授权开启。
-                    <Link to={`/s/${spaceId}/models`}> 前往授权 →</Link>
-                  </span>
-                }
+            <Form.Item name="credentialId" label="端点凭证">
+              <Select
+                style={{ width: 220 }}
+                disabled={!selectedEndpoint}
+                loading={credentials.isLoading}
+                options={availableCredentials.map((item) => ({ value: item.id, label: item.name }))}
               />
+            </Form.Item>
+            <Form.Item name="modelId" label="模型 ID">
+              <Input maxLength={200} placeholder="供应商配置的重排模型" />
+            </Form.Item>
+          </Space>
+          <Space wrap size={16}>
+            <Form.Item name="candidateLimit" label="候选上限" rules={[{ required: true }]}>
+              <InputNumber min={1} max={50} precision={0} />
+            </Form.Item>
+            <Form.Item name="maxChars" label="每条候选字符上限" rules={[{ required: true }]}>
+              <InputNumber min={64} max={1200} precision={0} />
+            </Form.Item>
+            <Form.Item name="timeoutMs" label="重排超时（毫秒）" rules={[{ required: true }]}>
+              <InputNumber min={500} max={10000} precision={0} />
+            </Form.Item>
+          </Space>
+          <Space wrap>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={save.isPending}
+              disabled={expectedVersion == null}
+            >
+              保存重排设置
+            </Button>
+            {current.rerank.binding && (
+              <Button
+                loading={unbinding}
+                disabled={save.isPending || expectedVersion == null}
+                onClick={() => {
+                  setUnbinding(true);
+                  save.mutate(
+                    {
+                      enabled: false,
+                      binding: null,
+                      candidate_limit: current.rerank.candidate_limit,
+                      max_chars_per_candidate: current.rerank.max_chars_per_candidate,
+                      timeout_ms: current.rerank.timeout_ms,
+                    },
+                    { onSettled: () => setUnbinding(false) },
+                  );
+                }}
+              >
+                关闭并解除绑定
+              </Button>
             )}
-          </Card>
-
-          <Card title="5. Rerank 重排与图谱抽取">
-            <Space size={16} wrap>
-              <Form.Item name={['rerank', 'enabled']} label="启用 BYOK Rerank" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-              <Form.Item name={['rerank', 'candidate_limit']} label="候选上限">
-                <InputNumber min={5} max={100} />
-              </Form.Item>
-              <Form.Item name={['rerank', 'timeout_ms']} label="超时 (ms)">
-                <InputNumber min={500} max={10000} />
-              </Form.Item>
-              <Form.Item name={['graph', 'extractor']} label="图谱抽取器">
-                <Select
-                  style={{ width: 180 }}
-                  options={[
-                    { value: 'rule', label: '本地规则抽取器' },
-                    { value: 'llm', label: 'LLM 抽取器 (BYOK)' },
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item name={['graph', 'entity_types']} label="实体类型">
-                <Select mode="tags" style={{ minWidth: 260 }} />
-              </Form.Item>
-            </Space>
-          </Card>
-
-          <Card title="6. 默认检索参数">
-            <Space size={16} wrap>
-              <Form.Item name={['retrieval_defaults', 'top_k']} label="默认 Top-K">
-                <InputNumber min={1} max={50} />
-              </Form.Item>
-              <Form.Item name={['retrieval_defaults', 'bm25_candidates']} label="BM25 候选">
-                <InputNumber min={10} max={200} />
-              </Form.Item>
-              <Form.Item name={['retrieval_defaults', 'vector_candidates']} label="向量候选">
-                <InputNumber min={10} max={200} />
-              </Form.Item>
-              <Form.Item name={['retrieval_defaults', 'rrf_k']} label="RRF K">
-                <InputNumber min={1} max={200} />
-              </Form.Item>
-              <Form.Item name={['retrieval_defaults', 'graph_max_degree']} label="图谱 Hub 度数上限">
-                <InputNumber min={5} max={500} />
-              </Form.Item>
-            </Space>
-          </Card>
-
-          <div>
-            <Button type="primary" htmlType="submit" size="large" loading={saveMutation.isPending}>
-              保存全部知识库设置
-            </Button>
-            {dirty && <Tag color="warning" style={{ marginLeft: 12 }}>有未保存修改</Tag>}
-          </div>
-        </Space>
-      </Form>
-
-      <Card title="危险操作区">
-        <Space>
-          <Can perm="kb.archive">
-            <Button onClick={() => archiveMutation.mutate()} loading={archiveMutation.isPending}>
-              {kb?.status === 'archived' ? '恢复知识库' : '归档知识库（只读）'}
-            </Button>
-          </Can>
-          <Can perm="kb.delete">
-            <Button danger onClick={() => setDeleteOpen(true)}>
-              删除知识库
-            </Button>
-          </Can>
-        </Space>
+            {dirty && <Tag color="warning">有未保存修改</Tag>}
+          </Space>
+        </Form>
       </Card>
-
-      <ConfirmDangerModal
-        open={deleteOpen}
-        title="删除知识库"
-        description="删除后无法恢复，所有文档、切片与图谱证据将被清除。"
-        requireText={kb?.name}
-        loading={deleteMutation.isPending}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setDeleteOpen(false)}
-      />
     </Space>
   );
 }

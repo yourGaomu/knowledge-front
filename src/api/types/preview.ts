@@ -3,7 +3,14 @@ import type { ID } from './common';
 import type { FileFormat } from './document';
 
 export type IrBlock =
-  | { ordinal: number; type: 'heading'; level: number; text: string; path: string[]; locator?: Locator }
+  | {
+      ordinal: number;
+      type: 'heading';
+      level: number;
+      text: string;
+      path: string[];
+      locator?: Locator;
+    }
   | { ordinal: number; type: 'paragraph'; text: string; locator?: Locator }
   | {
       ordinal: number;
@@ -30,4 +37,9 @@ export interface IrPage {
   blocks: IrBlock[];
   next_from: number | null;
   sheets?: string[];
+}
+
+export interface PdfPreview {
+  version_id: ID;
+  page_count: number;
 }

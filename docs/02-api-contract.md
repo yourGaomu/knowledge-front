@@ -169,9 +169,8 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | PUT | `{KB}/access-grants/{user_id}` | `{ content_access, download_original, confirm_self_grant? }`（布尔值） | `KbAccessGrant` | 目标须为同空间有效成员。前两个字段必填，均为 false 时撤销该成员的两项显式授权。 |
 | POST | `{KB}/archive`、`{KB}/unarchive` | – | `KnowledgeBase` | 需目标库内容访问权和 `kb.archive`。归档后只读且不参与 MCP。 |
 | DELETE | `{KB}` | `{ confirm_name }`（body） | `202 KnowledgeBase(status=deleting)` | 需目标库内容访问权和 `kb.delete` |
-| GET | `{KB}/settings` | – | `KbSettings` | |
-| PUT | `{KB}/settings` | `KbSettings & { expected_settings_version }` | `KbSettingsUpdateResult` | 改 Embedding Profile 会触发 reindex |
-| GET | `{KB}/reindex-jobs/{job_id}` | – | `ReindexJob` | |
+| GET | `{KB}/settings` | – | `KbSettings` | Owner/Admin 且具备库内容权限，返回重排设置及只读分词和切片参数。 |
+| PUT | `{KB}/settings` | `{ expected_settings_version, rerank }` | `KbSettingsUpdateResult` | 重排模型明确绑定端点、版本和凭证。旧版本返回 409。 |
 | GET | `{KB}/metadata-fields` | – | `MetadataSchema` | |
 | PUT | `{KB}/metadata-fields` | `{ fields: MetadataFieldInput[], expected_schema_version }` | `MetadataSchema` | 422 超限 |
 | GET | `{KB}/tags?q=` | – | `{ tags: Array<{ name, count }> }` | 标签自动补全 |
@@ -180,7 +179,7 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 
 ### 3.5 文档、版本、切片、预览
 
-> 已接通的 `real` 链路：单文件初版上传（`meta` 仅 `title`、`tags`）、Markdown/纯文本导入（最多 200,000 个 Unicode 字符；`meta` 仅标题和标签）、同文档上传新版、同原件重解析、批量任务、紧急撤下及受控恢复、列表、文档详情、版本及尝试查询、失败或权限取消后的解析重试、切片详情、单切片修订/停用/恢复、历史与邻接、IR 与附件下载。文本导入和 URL 导入均可使用 `Idempotency-Key`；前端对相同文本内容在网络失败后复用操作键。IR `from` 取上页返回的 `next_from`，切片 `cursor` 是上一页最后序号。`completed` 仅表示解析切片完成。删除和 PDF 派生图片尚未接通。
+> 已接通的 `real` 链路：单文件初版上传、可续传分片上传、Markdown/纯文本及 URL 导入均接受 `DocumentCreateMeta`（`title`、`tags`、`builtin`、`metadata`）；知识库 Schema 管理、文档元数据乐观并发更新、类型化元数据索引投影、搜索和列表过滤已接入。元数据输入/查询能力以服务端 `metadata_schema` 能力位为准；该能力关闭时客户端不得发送非空内置用户字段或自定义字段。另包括同文档上传新版、同原件重解析、批量任务、紧急撤下及受控恢复、逻辑删除、列表、文档详情、版本及尝试查询、失败或权限取消后的解析重试、切片详情、单切片修订/停用/恢复、历史与邻接、IR、PDF 派生页与附件下载。文本导入和 URL 导入均可使用 `Idempotency-Key`；前端对相同文本内容在网络失败后复用操作键。IR `from` 取上页返回的 `next_from`，切片 `cursor` 是上一页最后序号。`completed` 仅表示解析切片完成。PDF 页图按 `pdf_preview` 能力位开放，原件永久清理按独立保留策略执行。
 
 > `real` 版本发布仅对已配置 OpenSearch 且启用 BM25、关闭向量的活动库执行。`latest_version` 是最新提交版本；`current_version` 是最后一次成功发布的版本，新版未发布时不变。旧版区间关闭、新版刷新并提交发布序号后，新版成为 `published` 并返回 `published_at`，旧版归为 `superseded`。撤下保留 `current_version` 指向最后生效版本供追溯，其 `publish_state` 变为 `withdrawn`，`searchable=false`。列表支持 `publish_state`、`withdrawn=true` 筛选；库与空间的已发布计数排除撤下文档。`searchable` 不是依赖健康探针。`hybrid` 开发契约不变。
 
@@ -192,11 +191,11 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 |---|---|---|---|---|
 | GET | `{KB}/documents` | `DocumentListParams`（见类型） | `Page<DocumentSummary>` | sort: `updated_at`、`title`、`size_bytes` |
 | POST | `{KB}/documents` | multipart：`file` + 可选 `meta`（JSON 字符串 `DocumentCreateMeta`）+ 可选 `batch_id` | `202 { document: DocumentSummary, version: VersionSummary }` | `upload`；409 `duplicate_document`（`details.existing_document_id`） |
-| POST | `{KB}/upload-sessions` | `{filename, size_bytes, part_sha256, document_id?, acknowledge?, title?, tags?, batch_id?, batch_item?}` | `200 {id, parts, expires_at}` | 创建或恢复会话；`parts` 只含已确认的分片序号。 |
+| POST | `{KB}/upload-sessions` | `{filename, size_bytes, part_sha256, document_id?, acknowledge?, title?, tags?, builtin?, metadata?, batch_id?, batch_item?}` | `200 {id, parts, expires_at}` | 创建或恢复会话；`parts` 只含已确认的分片序号。`builtin`/`metadata` 仅首次导入可用；换版请求不得携带。 |
 | PUT | `{KB}/upload-sessions/{id}/parts/{part}` | 二进制分片（`application/octet-stream`）；序号从 1 开始 | `204` | SHA-256 和大小都匹配后才保存。 |
 | POST | `{KB}/upload-sessions/{id}/complete` | `{}` | `202 { document, version }` | 合并并流式校验原件后登记及入队；批次不可改写。 |
-| POST | `{KB}/documents/text` | `{ title, format: 'markdown'\|'text', content, meta? }` | `202 { document, version }` | `text_import` |
-| POST | `{KB}/documents/url` | `{ url, title?, meta?: { title?, tags? } }`，可选 `Idempotency-Key` UUID | `202 { document, version }` | 已接通正式后端，由具备知识库写权限的成员提交。 |
+| POST | `{KB}/documents/text` | `{ title, format: 'markdown'\|'text', content, meta?: DocumentCreateMeta }` | `202 { document, version }` | `text_import`；元数据按当前 KB Schema 校验。 |
+| POST | `{KB}/documents/url` | `{ url, title?, meta?: DocumentCreateMeta }`，可选 `Idempotency-Key` UUID | `202 { document, version }` | 已接通正式后端，由具备知识库写权限的成员提交；元数据参与幂等指纹并按当前 Schema 校验。 |
 | GET | `{KB}/documents/{doc_id}` | – | `DocumentDetail` | |
 | PATCH | `{KB}/documents/{doc_id}` | `DocumentPatch` | `DocumentDetail` | 409 `stale_metadata_version` |
 | DELETE | `{KB}/documents/{doc_id}` | – | `202 DocumentSummary` | 逻辑删除，后台清理 |
@@ -213,8 +212,8 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | POST | `{KB}/versions/{version_id}/graph/retry` | – | `202 VersionSummary` | `graph` |
 | GET | `{KB}/versions/{version_id}/chunks` | `?cursor=&page_size=&q=&status=enabled\|disabled&edited=true` | `Page<Chunk>` | |
 | GET | `{KB}/versions/{version_id}/ir` | `?from=0&limit=200` | `IrPage` | `ir_preview` + `doc.view`。检查目标版本及 KB。 |
-| GET | `{KB}/versions/{version_id}/preview/pdf` | – | `PdfPreview` | `pdf_preview` + `doc.view`。缺少派生产物时回退 IR。 |
-| GET | `{KB}/versions/{version_id}/preview/pdf/pages/{page}` | `page` 从 1 起 | 派生页图片流 | `pdf_preview` + `doc.view`。按请求授权。 |
+| GET | `{KB}/versions/{version_id}/preview/pdf` | – | `PdfPreview` | `pdf_preview` + `doc.view`。从原件读取实际页数，包含空白页。 |
+| GET | `{KB}/versions/{version_id}/preview/pdf/pages/{page}` | `page` 从 1 起 | `image/png` 派生页 | `pdf_preview` + `doc.view`。按请求授权，禁止缓存，超过总页数返回 404。 |
 | GET | `{KB}/versions/{version_id}/original` | – | Go 流式返回原件，`Content-Disposition: attachment` | `doc.download` + 当前内容访问权。每次请求校验。 |
 | GET | `{KB}/chunks/{chunk_id}` | – | `Chunk` | |
 | PATCH | `{KB}/chunks/{chunk_id}` | `{ text, reason?, expected_revision }` | `Chunk` | `chunk_edit`；409 `stale_chunk_revision`；422 只读版本 |
@@ -222,6 +221,8 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 | POST | `{KB}/chunks/{chunk_id}/enable` | – | `Chunk` | |
 | GET | `{KB}/chunks/{chunk_id}/revisions` | – | `ChunkRevision[]` | 最近 200 条人工操作和原始正文，按修订号降序 |
 | GET | `{KB}/chunks/{chunk_id}/context?before=2&after=2` | before/after 1–5 | `ChunkContext` | 同一生效版本的启用切片；目标不可用返回 `422 read_only_version` |
+
+PDF 页数或页图不可用时，服务端返回 `503 pdf_preview_unavailable`，前端提供切换到 IR 的入口。原件下载继续按照 `doc.download` 独立判定。
 
 `PATCH` 正文不得为空，最多 4,000 个 Unicode 字符；备注最多 500 字符。`expected_revision` 要与当前值相同，冲突不覆盖已保存的修改。真实写操作要求目标库内容写权限和 `editable=true`；历史版本、已撤下版本和发布中被冻结的切片只读。原件、IR 和来源定位不因人工操作改变。停用写入后立即排除检索和邻接；已发布切片的 BM25 更新异步等待刷新，期间不以旧匹配返回新正文。`index_sync.bm25` 可为 `pending`、`synced` 或 `n/a`；向量、图谱为 `n/a`。
 
@@ -262,11 +263,11 @@ hybrid 能力（`hybridSystemApi.capabilities()` 返回）：
 |---|---|---|---|
 | POST | `{S}/search` | `SearchRequest` | `SearchResponse` |
 
-FF `search`。下面是当前 `real` 已实现范围；多通道、Rerank 和过滤仍是目标契约。
+`real` 模式按 `search` 及相关检索能力位开放以下功能。图谱召回待接通。
 
-- 同源、会话 Cookie、CSRF。显式选 1–20 个当前空间的可读活动库。`channels` 只接受 `bm25=true`，向量与图谱必须关闭，`rerank` 只接受 `off`；`filters` 可省略或为空对象。不支持的参数返回 `422 validation_failed`。
-- `query` 首尾去空后最多 1000 字符，`top_k` 为 1–50，每个命中最多 1200 字符并标记 `truncated`。`highlights` 暂为空数组；`score.fused` 为 BM25 原始分。仅 `debug=true` 返回诊断；诊断排名只包含已复核的候选。请求服务端总期限 10 秒。
-- 无权或跨空间的库返回 `404 not_found`；可读但不支持 BM25 检索的库返回 `409 search_scope_unavailable`；发布序号或撤下版本集合变化自动重查一次，再冲突返回 `409 search_snapshot_changed`；依赖异常、目标不匹配或待排除撤下版本超过 2,000 条返回 `503 search_unavailable`，并发上限返回 `429 rate_limited`。
+- 支持 BM25 和已装配的向量通道，从当前空间显式选择 1–20 个可读活动库。`rerank=off` 使用融合排序；已装配重排时可选 `auto`。自动重排仅针对单库、有效绑定及当前外发已授权的候选，模型故障保留融合排序。调用前后都重新核验权限和版本。
+- `query` 首尾去空后最多 1000 字符，`top_k` 为 1–50，每个命中最多 1200 字符，截断时在诊断中标记。`highlights` 暂为空数组。单通道直接排序时 `score.fused` 为该通道原始分，走融合策略时为 RRF 分数。仅 `debug=true` 返回诊断；诊断排名只包含已复核的候选。请求服务端总期限 10 秒。
+- 无权或跨空间的库返回 `404 not_found`；可读但无法使用所选召回通道的库返回 `409 search_scope_unavailable`；发布序号或撤下版本集合变化自动重查一次，再冲突返回 `409 search_snapshot_changed`；依赖异常、目标不匹配或待排除撤下版本超过 2,000 条返回 `503 search_unavailable`，并发上限返回 `429 rate_limited`。
 
 ### 3.8 图谱
 
@@ -301,11 +302,13 @@ FF `search`。下面是当前 `real` 已实现范围；多通道、Rerank 和过
 | GET | `{S}/model-endpoints` | – | `SpaceEndpointView[]`（平台批准给本空间的端点） |
 | GET | `{S}/egress-policy` | – | `EgressPolicy` |
 | PUT | `{S}/egress-policy` | `EgressPolicyUpdate` | `EgressPolicy` |
-| GET | `{S}/credentials` | – | `Credential[]`（含本空间 + 已授权共享凭证） |
-| POST | `{S}/credentials` | `{ endpoint_id, name, api_key, verify: boolean }` | `201 Credential` |
-| POST | `{S}/credentials/{id}/verify` | – | `CredentialVerifyResult` |
-| POST | `{S}/credentials/{id}/rotate` | `{ api_key, verify: boolean }` | `Credential` |
+| GET | `{S}/credentials` | – | `Credential[]`（当前返回空间自有凭证，未吊销项优先，最多 300 条） |
+| POST | `{S}/credentials` | `{ endpoint_id, name, api_key, verify?, endpoint_version?, capability?, model_id? }` | `201 Credential` |
+| POST | `{S}/credentials/{id}/verify` | 可选 `{ capability?, model_id? }` | `CredentialVerifyResult` |
+| POST | `{S}/credentials/{id}/rotate` | `{ api_key, verify?, endpoint_version?, capability?, model_id? }` | `Credential` |
 | DELETE | `{S}/credentials/{id}` | – | `Credential(status=revoked)`；409 `credential_in_use`（`details.bindings`） |
+
+空间 Owner/Admin 使用浏览器会话访问这些接口，服务端装载密钥环后启用 `byok` 能力。外部调用需要空间开关与当前端点版本的能力授权，企业内网调用受平台批准的内网范围限制。每个空间最多保留 200 个未吊销凭证。验证只发送合成样例，可指定服务实际支持的模型；要求先验证的创建或轮换失败时不提交新 Key。端点版本变化后，授权需重新选择。凭证 `bindings_count` 统计当前库重排配置中的引用，吊销或换绑到不同端点版本前须先解除引用。平台共享凭证待接入。
 
 ### 3.11 审计
 
@@ -329,7 +332,6 @@ FF `search`。下面是当前 `real` 已实现范围；多通道、Rerank 和过
 | POST | `/api/v1/admin/model-endpoints` | `ModelEndpointInput` | `201 ModelEndpoint` |
 | PATCH | `/api/v1/admin/model-endpoints/{id}` | `Partial<ModelEndpointInput>`（改 `base_url` → 生成新 version） | `ModelEndpoint` |
 
-> 当前后端仅接通端点白名单列表、登记和修改。平台共享凭证与端点连通性测试尚未接通，不提供对应接口；空间模型凭证/BYOK 也必须以服务端实际接口为准，不能因前端页面存在而视为已上线。
 | GET | `/api/v1/admin/health` | – | `HealthReport` |
 | GET | `/api/v1/admin/runtime-config` | – | `RuntimeConfig`（仅返回限额、开关和资源摘要，不返回任何凭证） |
 | GET | `/api/v1/admin/parser` | – | `ParserSettings`（只返回当前模式、配置版本和脱敏可用状态） |
@@ -484,33 +486,23 @@ export interface KnowledgeBase extends KbManagementSummary {
 }
 export interface KbCreateRequest { name: string; description?: string; tags?: string[]; visibility?: KbVisibility; channels?: Partial<KbChannels> }
 
-export type DistanceMetric = 'cosine' | 'l2' | 'inner_product';
-export interface EmbeddingProfileBinding {
-  endpoint_id: ID; endpoint_version: number; credential_id: ID;
-  model_id: string; model_version?: string;
-  dimension: number; distance: DistanceMetric; normalize: boolean;
-  preprocess_version: string;      // 只读，后端给出
-  fingerprint?: string;            // 只读：完整向量空间 Profile 摘要
+export interface KbRerankSettings {
+  version: number;
+  enabled: boolean;
+  binding: ModelBinding | null;
+  candidate_limit: number;            // 1–50
+  max_chars_per_candidate: number;    // 64–1200 Unicode 字符，受请求总字节预算限制
+  timeout_ms: number;                 // 500–10000
 }
 export interface KbSettings {
   version: number;
-  channels: KbChannels;
-  parsing: { ocr_enabled: boolean; ocr_languages: string[]; vlm_enabled: boolean; vlm?: ModelBinding | null };
-  chunking: { max_chars: number; overlap_chars: number; prepend_heading_path: boolean; keep_table_rows: true };
-  embedding: EmbeddingProfileBinding | null;
-  rerank: { enabled: boolean; binding: ModelBinding | null; candidate_limit: number; max_chars_per_candidate: number; timeout_ms: number };
-  graph: { enabled: boolean; extractor: 'llm' | 'rule'; binding: ModelBinding | null; entity_types: string[] };
-  retrieval_defaults: { top_k: number; bm25_candidates: number; vector_candidates: number; rrf_k: number; graph_max_seeds: number; graph_max_degree: number };
+  chunking: { max_chars: number; overlap_chars: number }; // 只读
+  rerank: KbRerankSettings;
   analyzer_profile: { id: string; label: string };   // 只读
 }
 export interface ModelBinding { endpoint_id: ID; endpoint_version: number; credential_id: ID; model_id: string }
-export interface KbSettingsUpdateResult { settings: KbSettings; reindex_job?: ReindexJob | null; warnings: string[] }
-export interface ReindexJob {
-  id: ID; kb_id: ID; status: 'running' | 'completed' | 'failed' | 'cancelled';
-  reason: 'embedding_profile_changed' | 'analyzer_changed';
-  progress: { total_chunks: number; done_chunks: number };
-  started_at: ISODateTime; finished_at?: ISODateTime | null; error?: { code: string; message: string } | null;
-}
+export interface KbSettingsUpdate { expected_settings_version: number; rerank: Omit<KbRerankSettings, 'version'> }
+export interface KbSettingsUpdateResult { settings: KbSettings; warnings: string[] }
 
 // ===== src/api/types/metadata.ts =====
 export type MetadataFieldType = 'keyword' | 'number' | 'date' | 'boolean';
@@ -830,13 +822,13 @@ export interface SpaceEndpointView {
 }
 export interface EgressPolicy {
   external_enabled: boolean;
-  grants: Array<{ endpoint_id: ID; capabilities: ModelCapability[] }>;   // 仅 external 端点需要授权
+  grants: Array<{ endpoint_id: ID; endpoint_version?: number; capabilities: ModelCapability[] }>; // 外部端点的按版本授权
   updated_by?: UserRef | null; updated_at?: ISODateTime | null;
 }
 export type EgressPolicyUpdate = Omit<EgressPolicy, 'updated_by' | 'updated_at'>;
 export interface Credential {
   id: ID; owner: 'space' | 'platform_shared';
-  endpoint_id: ID; endpoint_name: string; name: string;
+  endpoint_id: ID; endpoint_version?: number; endpoint_name: string; name: string;
   masked_key: string;           // 如 sk-****abcd
   status: 'active' | 'invalid' | 'revoked';
   last_verified_at?: ISODateTime | null;
@@ -1109,4 +1101,4 @@ export function documentNeedsPolling(d: DocumentSummary, hybrid = false) {
 2026-11-28 前端已率先完成 `doc/access-control.md` 权限基线对齐：
 - **单 Owner 与空间生命周期**：`SpaceSummary.status` 含 `pending_owner`；真实和 Mock 重发统一用 `POST /admin/spaces/{id}/owner-invitation`，传 `owner_email` 并返回一次性链接。转让、成员降权和移除已接真实后端，成员移除同事务清理该空间库授权；账号停用仍待接通。
 - **知识库权限**：只读详情不会回退到管理视图。授权页面跟随 `kb.manage_access`；正式库每次访问原件路由都会重新核验 `can_download` 对应的有效权限。创建时保存通道偏好，不表示检索通道已运行。
-- **个人 MCP 令牌与预览下载分离**：`McpToken` 增加 `owner: UserRef`，支持 `mcp.self_manage` 让有读权限成员签发/编辑/轮换自己名下令牌（默认 `selected`），Owner/Admin 可查看全空间令牌并吊销他人令牌但不可编辑或轮换密钥；`PreviewDrawer` 对 PDF 改用受控派生页预览端点 `GET .../versions/{versionId}/preview-pages/{page}`（回退 IR），不再通过 `/original` 在线流绕过下载权限。
+- **个人 MCP 令牌与预览下载分离**：`McpToken` 增加 `owner: UserRef`，支持 `mcp.self_manage` 让有读权限成员签发/编辑/轮换自己名下令牌（默认 `selected`），Owner/Admin 可查看全空间令牌并吊销他人令牌但不可编辑或轮换密钥。`PreviewDrawer` 通过 `/preview/pdf` 查询总页数，通过 `/preview/pdf/pages/{page}` 加载派生 PNG，支持切换到 IR。原件下载继续独立授权。

@@ -218,7 +218,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
       query: q,
       top_k: topK,
       channels: requestChannels,
-      rerank: availability.rerank ? rerank : 'off',
+      rerank: availability.rerank && singleKbId ? rerank : 'off',
       filters:
         availability.metadataFilters && (tagsAny.length > 0 || metaFilters.length > 0)
           ? {
@@ -571,7 +571,7 @@ function ScopedSearch({ spaceId, routeKbId }: { spaceId: string; routeKbId?: str
               <Space>
                 <span>Top-K：</span>
                 <InputNumber min={1} max={50} value={topK} onChange={(v) => setTopK(v ?? 10)} />
-                {availability.rerank && (
+                {availability.rerank && singleKbId && (
                   <>
                     <span>Rerank：</span>
                     <Radio.Group

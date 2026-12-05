@@ -76,8 +76,6 @@ export interface KbCreateRequest {
   channels?: Partial<KbChannels>;
 }
 
-export type DistanceMetric = 'cosine' | 'l2' | 'inner_product';
-
 export interface ModelBinding {
   endpoint_id: ID;
   endpoint_version: number;
@@ -85,72 +83,31 @@ export interface ModelBinding {
   model_id: string;
 }
 
-export interface EmbeddingProfileBinding {
-  endpoint_id: ID;
-  endpoint_version: number;
-  credential_id: ID;
-  model_id: string;
-  model_version?: string;
-  dimension: number;
-  distance: DistanceMetric;
-  normalize: boolean;
-  preprocess_version: string;
-  fingerprint?: string;
+export interface KbRerankSettings {
+  version: number;
+  enabled: boolean;
+  binding: ModelBinding | null;
+  candidate_limit: number;
+  max_chars_per_candidate: number;
+  timeout_ms: number;
 }
 
 export interface KbSettings {
   version: number;
-  channels: KbChannels;
-  parsing: {
-    ocr_enabled: boolean;
-    ocr_languages: string[];
-    vlm_enabled: boolean;
-    vlm?: ModelBinding | null;
-  };
   chunking: {
     max_chars: number;
     overlap_chars: number;
-    prepend_heading_path: boolean;
-    keep_table_rows: true;
   };
-  embedding: EmbeddingProfileBinding | null;
-  rerank: {
-    enabled: boolean;
-    binding: ModelBinding | null;
-    candidate_limit: number;
-    max_chars_per_candidate: number;
-    timeout_ms: number;
-  };
-  graph: {
-    enabled: boolean;
-    extractor: 'llm' | 'rule';
-    binding: ModelBinding | null;
-    entity_types: string[];
-  };
-  retrieval_defaults: {
-    top_k: number;
-    bm25_candidates: number;
-    vector_candidates: number;
-    rrf_k: number;
-    graph_max_seeds: number;
-    graph_max_degree: number;
-  };
+  rerank: KbRerankSettings;
   analyzer_profile: { id: string; label: string };
+}
+
+export interface KbSettingsUpdate {
+  expected_settings_version: number;
+  rerank: Omit<KbRerankSettings, 'version'>;
 }
 
 export interface KbSettingsUpdateResult {
   settings: KbSettings;
-  reindex_job?: ReindexJob | null;
   warnings: string[];
-}
-
-export interface ReindexJob {
-  id: ID;
-  kb_id: ID;
-  status: 'running' | 'completed' | 'failed' | 'cancelled';
-  reason: 'embedding_profile_changed' | 'analyzer_changed';
-  progress: { total_chunks: number; done_chunks: number };
-  started_at: ISODateTime;
-  finished_at?: ISODateTime | null;
-  error?: { code: string; message: string } | null;
 }

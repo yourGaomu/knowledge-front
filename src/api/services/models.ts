@@ -2,6 +2,8 @@ import { http } from '../http';
 import { seg, spaceBase } from '../paths';
 import type {
   Credential,
+  CredentialKeyInput,
+  CredentialProbeOptions,
   CredentialVerifyResult,
   EgressPolicy,
   EgressPolicyUpdate,
@@ -18,24 +20,19 @@ export const modelsApi = {
   updateEgressPolicy: (spaceId: string, body: EgressPolicyUpdate) =>
     http.put<EgressPolicy>(`${spaceBase(spaceId)}/egress-policy`, { body }),
 
-  listCredentials: (spaceId: string) =>
-    http.get<Credential[]>(`${spaceBase(spaceId)}/credentials`),
+  listCredentials: (spaceId: string) => http.get<Credential[]>(`${spaceBase(spaceId)}/credentials`),
 
   createCredential: (
     spaceId: string,
-    body: { endpoint_id: string; name: string; api_key: string; verify: boolean },
+    body: CredentialKeyInput & { endpoint_id: string; name: string },
   ) => http.post<Credential>(`${spaceBase(spaceId)}/credentials`, { body }),
 
-  verifyCredential: (spaceId: string, id: string) =>
-    http.post<CredentialVerifyResult>(
-      `${spaceBase(spaceId)}/credentials/${seg(id)}/verify`,
-    ),
+  verifyCredential: (spaceId: string, id: string, body?: CredentialProbeOptions) =>
+    http.post<CredentialVerifyResult>(`${spaceBase(spaceId)}/credentials/${seg(id)}/verify`, {
+      body,
+    }),
 
-  rotateCredential: (
-    spaceId: string,
-    id: string,
-    body: { api_key: string; verify: boolean },
-  ) =>
+  rotateCredential: (spaceId: string, id: string, body: CredentialKeyInput) =>
     http.post<Credential>(`${spaceBase(spaceId)}/credentials/${seg(id)}/rotate`, {
       body,
     }),

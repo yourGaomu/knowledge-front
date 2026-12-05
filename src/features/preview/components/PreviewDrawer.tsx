@@ -55,66 +55,82 @@ function DerivedPdfPreviewView({
   bbox?: [number, number, number, number];
   onFallbackIr: () => void;
 }) {
-  const [pageNum, setPageNum] = useState(initialPage);
-  const [imgFailed, setImgFailed] = useState(false);
-
-  useEffect(() => {
-    setPageNum(initialPage);
-    setImgFailed(false);
-  }, [initialPage, versionId]);
-
-  const previewImgUrl = api.versionsApi.previewPageUrl(spaceId, kbId, versionId, pageNum);
-
-  if (imgFailed) {
-    return (
-      <Alert
-        type="warning"
-        showIcon
-        title="暂无法加载服务端派生页面图像"
-        description={
-          <Button size="small" type="primary" onClick={onFallbackIr}>
-            切换为结构化解析视图（IR）
-          </Button>
-        }
-      />
-    );
-  }
+  const [requestedPage, setRequestedPage] = useState(initialPage);
+  const [failedPage, setFailedPage] = useState<number | null>(null);
+  const preview = useQuery({
+    queryKey: qk.pdfPreview(spaceId, kbId, versionId),
+    queryFn: ({ signal }) => api.versionsApi.pdfPreview(spaceId, kbId, versionId, signal),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const pageCount = preview.data?.page_count ?? 0;
+  const pageNum = Math.max(1, Math.min(requestedPage, pageCount));
+  const switchPage = (page: number) => {
+    setRequestedPage(page);
+    setFailedPage(null);
+  };
+  const fallback = (
+    <Alert
+      type="warning"
+      showIcon
+      title="暂无法加载 PDF 派生页"
+      description={
+        <Button size="small" type="primary" onClick={onFallbackIr}>
+          切换为结构化解析视图（IR）
+        </Button>
+      }
+    />
+  );
+  if (preview.isPending) return <Spin aria-label="正在读取 PDF 页数" />;
+  if (preview.isError || !Number.isSafeInteger(pageCount) || pageCount < 1) return fallback;
 
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
         <Space wrap>
-          <Button size="small" disabled={pageNum <= 1} onClick={() => setPageNum((p) => p - 1)}>
+          <Button size="small" disabled={pageNum <= 1} onClick={() => switchPage(pageNum - 1)}>
             上一页
           </Button>
-          <span>第 {pageNum} 页</span>
-          <Button size="small" onClick={() => setPageNum((p) => p + 1)}>
+          <span>
+            第 {pageNum} / {pageCount} 页
+          </span>
+          <Button
+            size="small"
+            disabled={pageNum >= pageCount}
+            onClick={() => switchPage(pageNum + 1)}
+          >
             下一页
           </Button>
         </Space>
         {bbox && <Tag color="magenta">坐标框：[{bbox.map((v) => Math.round(v)).join(', ')}]</Tag>}
       </Space>
-      <div
-        style={{
-          overflow: 'auto',
-          textAlign: 'center',
-          background: '#f5f5f5',
-          border: '1px solid #1e1e1e',
-          padding: 12,
-        }}
-      >
-        <img
-          src={previewImgUrl}
-          alt={`第 ${pageNum} 页预览`}
+      {failedPage === pageNum ? (
+        fallback
+      ) : (
+        <div
           style={{
-            maxWidth: '100%',
-            height: 'auto',
-            display: 'inline-block',
-            border: '1px solid #d9d9d9',
+            overflow: 'auto',
+            textAlign: 'center',
+            background: '#f5f5f5',
+            border: '1px solid #1e1e1e',
+            padding: 12,
           }}
-          onError={() => setImgFailed(true)}
-        />
-      </div>
+        >
+          <img
+            key={pageNum}
+            src={api.versionsApi.previewPageUrl(spaceId, kbId, versionId, pageNum)}
+            alt={`第 ${pageNum} 页预览`}
+            style={{
+              maxWidth: '100%',
+              height: 'auto',
+              display: 'inline-block',
+              border: '1px solid #d9d9d9',
+            }}
+            onError={() => setFailedPage(pageNum)}
+          />
+        </div>
+      )}
     </Space>
   );
 }
@@ -236,6 +252,7 @@ export function PreviewDrawer({
   const from = positions.at(-1) ?? 0;
   const { data: capabilities } = useCapabilities();
   const pdfPages = format === 'pdf' && Boolean(capabilities?.features.pdf_preview);
+  const useDerivedPdfPreview = open && pdfPages && viewMode === 'page';
 
   const kbQuery = useQuery({
     queryKey: qk.kb(spaceId, kbId),
@@ -248,7 +265,7 @@ export function PreviewDrawer({
   const irQuery = useQuery({
     queryKey: qk.ir(spaceId, kbId, versionId, from),
     queryFn: () => api.versionsApi.ir(spaceId, kbId, versionId, from, 200),
-    enabled: open && Boolean(versionId),
+    enabled: open && Boolean(versionId) && !useDerivedPdfPreview,
   });
 
   useEffect(() => {
@@ -269,7 +286,6 @@ export function PreviewDrawer({
     return () => clearTimeout(timer);
   }, [irQuery.data, locator, open]);
 
-  const useDerivedPdfPreview = pdfPages && viewMode === 'page';
   const originalDownloadUrl = api.versionsApi.originalUrl(spaceId, kbId, versionId, 'attachment');
 
   const visibleBlocks = (irQuery.data?.blocks ?? []).filter((b) => {
@@ -336,6 +352,7 @@ export function PreviewDrawer({
 
         {useDerivedPdfPreview ? (
           <DerivedPdfPreviewView
+            key={JSON.stringify([spaceId, kbId, versionId, locator?.page ?? 1])}
             spaceId={spaceId}
             kbId={kbId}
             versionId={versionId}

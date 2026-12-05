@@ -7,11 +7,11 @@ import type {
   KbGrantUpdate,
   KbManagementSummary,
   KbSettings,
+  KbSettingsUpdate,
   KbSettingsUpdateResult,
   KbVisibility,
   KnowledgeBase,
   Page,
-  ReindexJob,
 } from '../types';
 
 export interface KbListParams extends CursorParams {
@@ -52,11 +52,6 @@ export const kbApi = {
     }),
   getSettings: (spaceId: string, kbId: string) =>
     http.get<KbSettings>(`${kbBase(spaceId, kbId)}/settings`),
-  updateSettings: (
-    spaceId: string,
-    kbId: string,
-    body: KbSettings & { expected_settings_version: number },
-  ) => http.put<KbSettingsUpdateResult>(`${kbBase(spaceId, kbId)}/settings`, { body }),
-  getReindexJob: (spaceId: string, kbId: string, jobId: string) =>
-    http.get<ReindexJob>(`${kbBase(spaceId, kbId)}/reindex-jobs/${seg(jobId)}`),
+  updateSettings: (spaceId: string, kbId: string, body: KbSettingsUpdate) =>
+    http.put<KbSettingsUpdateResult>(`${kbBase(spaceId, kbId)}/settings`, { body }),
 };

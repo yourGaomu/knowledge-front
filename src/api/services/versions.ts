@@ -1,6 +1,6 @@
 import { http } from '../http';
 import { kbBase, seg } from '../paths';
-import type { Attempt, Chunk, IrPage, Page, VersionSummary } from '../types';
+import type { Attempt, Chunk, IrPage, Page, PdfPreview, VersionSummary } from '../types';
 
 export interface VersionChunkParams {
   cursor?: string;
@@ -24,16 +24,9 @@ export const versionsApi = {
     http.post<VersionSummary>(`${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/cancel`),
 
   retryGraph: (spaceId: string, kbId: string, versionId: string) =>
-    http.post<VersionSummary>(
-      `${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/graph/retry`,
-    ),
+    http.post<VersionSummary>(`${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/graph/retry`),
 
-  chunks: (
-    spaceId: string,
-    kbId: string,
-    versionId: string,
-    params?: VersionChunkParams,
-  ) =>
+  chunks: (spaceId: string, kbId: string, versionId: string, params?: VersionChunkParams) =>
     http.get<Page<Chunk>>(`${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/chunks`, {
       query: params ? { ...params } : undefined,
     }),
@@ -43,14 +36,19 @@ export const versionsApi = {
       query: { from, limit },
     }),
 
-  previewPageUrl: (spaceId: string, kbId: string, versionId: string, page = 1) =>
-    `${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/preview-pages/${page}`,
+  pdfPreview: (spaceId: string, kbId: string, versionId: string, signal?: AbortSignal) =>
+    http.get<PdfPreview>(`${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/preview/pdf`, {
+      signal,
+      timeoutMs: 40_000,
+    }),
+
+  previewPageUrl: (spaceId: string, kbId: string, versionId: string, page: number) =>
+    `${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/preview/pdf/pages/${page}`,
 
   originalUrl: (
     spaceId: string,
     kbId: string,
     versionId: string,
     disposition: 'inline' | 'attachment' = 'attachment',
-  ) =>
-    `${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/original?disposition=${disposition}`,
+  ) => `${kbBase(spaceId, kbId)}/versions/${seg(versionId)}/original?disposition=${disposition}`,
 };

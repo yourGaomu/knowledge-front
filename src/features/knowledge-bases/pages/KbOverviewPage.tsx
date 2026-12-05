@@ -304,9 +304,7 @@ export default function KbOverviewPage() {
                   {settings.analyzer_profile.label}
                 </Descriptions.Item>
                 <Descriptions.Item label="Embedding 模型">
-                  {settings.embedding
-                    ? `${settings.embedding.model_id} (${settings.embedding.dimension}d / ${settings.embedding.distance})`
-                    : '未配置'}
+                  {kb.channels.vector ? '使用部署配置' : '向量通道未启用'}
                 </Descriptions.Item>
                 <Descriptions.Item label="分块参数">
                   最大 {settings.chunking.max_chars} 字 / 重叠 {settings.chunking.overlap_chars} 字

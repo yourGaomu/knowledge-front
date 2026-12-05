@@ -30,6 +30,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, qk } from '@/api';
 import type {
   Credential,
+  CredentialKeyInput,
   EgressPolicyUpdate,
   ModelCapability,
   SpaceEndpointView,
@@ -72,10 +73,13 @@ export default function ModelsPage() {
     name: string;
     api_key: string;
     verify: boolean;
+    model_id?: string;
   }>();
 
   const [rotatingCred, setRotatingCred] = useState<Credential | null>(null);
-  const [rotateForm] = Form.useForm<{ api_key: string; verify: boolean }>();
+  const [rotateForm] = Form.useForm<{ api_key: string; verify: boolean; model_id?: string }>();
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testModel, setTestModel] = useState('');
   const [revokingCred, setRevokingCred] = useState<Credential | null>(null);
 
   const endpointsQuery = useQuery({
@@ -127,7 +131,8 @@ export default function ModelsPage() {
   });
 
   const createCredMutation = useMutation({
-    mutationFn: (body: { endpoint_id: string; name: string; api_key: string; verify: boolean }) =>
+    gcTime: 0,
+    mutationFn: (body: CredentialKeyInput & { endpoint_id: string; name: string }) =>
       api.modelsApi.createCredential(spaceId, body),
     onSuccess: async () => {
       message.success('空间凭据已保存');
@@ -141,7 +146,8 @@ export default function ModelsPage() {
   });
 
   const verifyCredMutation = useMutation({
-    mutationFn: (id: string) => api.modelsApi.verifyCredential(spaceId, id),
+    mutationFn: ({ id, model_id }: { id: string; model_id?: string }) =>
+      api.modelsApi.verifyCredential(spaceId, id, { model_id }),
     onSuccess: async (res) => {
       if (res.ok) {
         message.success(`连通性测试成功${res.latency_ms ? `（${res.latency_ms} ms）` : ''}`);
@@ -156,8 +162,9 @@ export default function ModelsPage() {
   });
 
   const rotateCredMutation = useMutation({
-    mutationFn: ({ id, api_key, verify }: { id: string; api_key: string; verify: boolean }) =>
-      api.modelsApi.rotateCredential(spaceId, id, { api_key, verify }),
+    gcTime: 0,
+    mutationFn: ({ id, ...input }: CredentialKeyInput & { id: string }) =>
+      api.modelsApi.rotateCredential(spaceId, id, input),
     onSuccess: async () => {
       message.success('凭据密钥已轮换');
       setRotatingCred(null);
@@ -186,7 +193,9 @@ export default function ModelsPage() {
           title: '凭据仍在被知识库使用，无法吊销',
           content: (
             <div>
-              <Typography.Paragraph>请先将以下知识库切换至其他凭据或端点后重试：</Typography.Paragraph>
+              <Typography.Paragraph>
+                请先将以下知识库切换至其他凭据或端点后重试：
+              </Typography.Paragraph>
               <ul>
                 {bindings.map((b) => (
                   <li key={b}>
@@ -205,12 +214,14 @@ export default function ModelsPage() {
 
   const handleSaveEgress = () => {
     const grants = Object.entries(grantsMap)
-      .filter(([, caps]) => caps.length > 0)
-      .map(([endpoint_id, capabilities]) => ({ endpoint_id, capabilities }));
+      .filter(([id, caps]) => caps.length > 0 && endpointMap.get(id)?.category === 'external')
+      .map(([endpoint_id, capabilities]) => ({
+        endpoint_id,
+        endpoint_version: endpointMap.get(endpoint_id)?.version,
+        capabilities,
+      }));
 
-    const externalGrants = grants.filter((g) => endpointMap.get(g.endpoint_id)?.category === 'external');
-
-    if (externalEnabled && externalGrants.length > 0) {
+    if (externalEnabled && grants.length > 0) {
       modal.confirm({
         title: '确认启用外部云端模型外发授权',
         okText: '确认保存外发策略',
@@ -224,7 +235,7 @@ export default function ModelsPage() {
               title="启用后，所选能力对应的切片文本/查询文本/VLM 选定页面图像将发送至下列外部主机"
             />
             <Descriptions size="small" column={1} bordered>
-              {externalGrants.map((g) => {
+              {grants.map((g) => {
                 const ep = endpointMap.get(g.endpoint_id);
                 return (
                   <Descriptions.Item
@@ -266,7 +277,17 @@ export default function ModelsPage() {
     },
     {
       title: '所属端点',
-      dataIndex: 'endpoint_name',
+      render: (_, r) => {
+        const endpoint = endpointMap.get(r.endpoint_id);
+        return (
+          <Space direction="vertical" size={2}>
+            <span>{r.endpoint_name}</span>
+            {endpoint && r.endpoint_version != null && endpoint.version !== r.endpoint_version && (
+              <Tag color="warning">端点已更新，请确认后轮换</Tag>
+            )}
+          </Space>
+        );
+      },
     },
     {
       title: '状态',
@@ -292,7 +313,10 @@ export default function ModelsPage() {
             <Typography.Text type="secondary">未测试</Typography.Text>
           )}
           {r.last_verify && (
-            <Typography.Text type={r.last_verify.ok ? 'success' : 'danger'} style={{ fontSize: 12 }}>
+            <Typography.Text
+              type={r.last_verify.ok ? 'success' : 'danger'}
+              style={{ fontSize: 12 }}
+            >
               {r.last_verify.message}
             </Typography.Text>
           )}
@@ -311,9 +335,12 @@ export default function ModelsPage() {
               type="link"
               size="small"
               icon={<CheckCircleOutlined />}
-              disabled={r.status === 'revoked'}
+              disabled={!canWrite || !isSpaceOwned || r.status === 'revoked'}
               loading={verifyCredMutation.isPending}
-              onClick={() => verifyCredMutation.mutate(r.id)}
+              onClick={() => {
+                setTestModel('');
+                setTestingId(r.id);
+              }}
             >
               测试
             </Button>
@@ -323,9 +350,9 @@ export default function ModelsPage() {
                   type="link"
                   size="small"
                   icon={<SyncOutlined />}
-                  disabled={r.status === 'revoked'}
+                  disabled={r.status === 'revoked' || !endpointMap.has(r.endpoint_id)}
                   onClick={() => {
-                    rotateForm.setFieldsValue({ api_key: '', verify: true });
+                    rotateForm.setFieldsValue({ api_key: '', verify: true, model_id: undefined });
                     setRotatingCred(r);
                   }}
                 >
@@ -350,15 +377,29 @@ export default function ModelsPage() {
   ];
 
   const endpointColumns: ColumnsType<SpaceEndpointView> = [
-    { title: '端点名称', dataIndex: 'name', render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
+    {
+      title: '端点名称',
+      dataIndex: 'name',
+      render: (v: string) => <Typography.Text strong>{v}</Typography.Text>,
+    },
     {
       title: '网络分类',
       dataIndex: 'category',
       width: 110,
-      render: (c: SpaceEndpointView['category']) => <StatusTag kind="endpoint_category" value={c} />,
+      render: (c: SpaceEndpointView['category']) => (
+        <StatusTag kind="endpoint_category" value={c} />
+      ),
     },
-    { title: '适配器', dataIndex: 'adapter', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
-    { title: '目标 Host', dataIndex: 'host', render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+    {
+      title: '适配器',
+      dataIndex: 'adapter',
+      render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+    },
+    {
+      title: '目标 Host',
+      dataIndex: 'host',
+      render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+    },
     {
       title: '支持能力',
       dataIndex: 'capabilities',
@@ -395,7 +436,7 @@ export default function ModelsPage() {
     <div>
       <PageHeader
         title="模型与外发策略 (BYOK)"
-        subtitle="按空间管理外部模型外发开关、端点能力授权与 BYOK 凭据。密钥保存后永远脱敏。"
+        subtitle="管理空间模型密钥、合成连接验证和外发授权。知识库可绑定凭证用于检索重排。"
       />
 
       <Card styles={{ body: { paddingTop: 8 } }}>
@@ -473,11 +514,18 @@ export default function ModelsPage() {
                               title: '授权给本空间的能力',
                               key: 'grants',
                               render: (_, ep) => {
-                                const disabledByExternal =
-                                  ep.category === 'external' && !externalEnabled;
+                                if (ep.category === 'internal') {
+                                  return (
+                                    <Typography.Text type="secondary">
+                                      使用平台批准的内网能力
+                                    </Typography.Text>
+                                  );
+                                }
                                 return (
                                   <Checkbox.Group
-                                    disabled={!canWrite || disabledByExternal || ep.status !== 'active'}
+                                    disabled={
+                                      !canWrite || !externalEnabled || ep.status !== 'active'
+                                    }
                                     value={grantsMap[ep.id] ?? []}
                                     options={ep.capabilities.map((cap) => ({
                                       value: cap,
@@ -507,7 +555,9 @@ export default function ModelsPage() {
                 <ErrorState error={credsQuery.error} onRetry={() => void credsQuery.refetch()} />
               ) : (
                 <div>
-                  <Space style={{ marginBottom: 16, justifyContent: 'space-between', width: '100%' }}>
+                  <Space
+                    style={{ marginBottom: 16, justifyContent: 'space-between', width: '100%' }}
+                  >
                     <Typography.Text type="secondary">
                       空间管理员可为已登记的模型端点录入空间级 API Key（仅加密保存，界面永久脱敏）。
                     </Typography.Text>
@@ -549,7 +599,10 @@ export default function ModelsPage() {
               key: 'endpoints',
               label: '可用模型端点目录',
               children: endpointsQuery.isError ? (
-                <ErrorState error={endpointsQuery.error} onRetry={() => void endpointsQuery.refetch()} />
+                <ErrorState
+                  error={endpointsQuery.error}
+                  onRetry={() => void endpointsQuery.refetch()}
+                />
               ) : (
                 <Table<SpaceEndpointView>
                   rowKey="id"
@@ -557,7 +610,9 @@ export default function ModelsPage() {
                   dataSource={endpointsQuery.data ?? []}
                   columns={endpointColumns}
                   pagination={false}
-                  locale={{ emptyText: <EmptyState description="平台管理员尚未为当前空间分配可用端点" /> }}
+                  locale={{
+                    emptyText: <EmptyState description="平台管理员尚未为当前空间分配可用端点" />,
+                  }}
                 />
               ),
             },
@@ -578,6 +633,8 @@ export default function ModelsPage() {
             name: v.name.trim(),
             api_key: v.api_key.trim(),
             verify: v.verify,
+            endpoint_version: endpointMap.get(v.endpoint_id)?.version,
+            model_id: v.model_id?.trim() || undefined,
           });
         }}
         onCancel={() => setCreateCredOpen(false)}
@@ -609,12 +666,16 @@ export default function ModelsPage() {
           <Form.Item
             name="api_key"
             label="API Key"
+            preserve={false}
             rules={[{ required: true, message: '请输入 API Key' }]}
           >
             <Input.Password placeholder="保存后仅展示前后脱敏摘要" autoComplete="new-password" />
           </Form.Item>
           <Form.Item name="verify" valuePropName="checked">
             <Checkbox>保存时自动向端点发起一次最小连通性校验</Checkbox>
+          </Form.Item>
+          <Form.Item name="model_id" label="测试模型（可选）">
+            <Input maxLength={200} placeholder="留空使用适配器默认测试模型" />
           </Form.Item>
         </Form>
       </Modal>
@@ -632,15 +693,27 @@ export default function ModelsPage() {
             id: rotatingCred.id,
             api_key: v.api_key.trim(),
             verify: v.verify,
+            endpoint_version: endpointMap.get(rotatingCred.endpoint_id)?.version,
+            model_id: v.model_id?.trim() || undefined,
           });
         }}
         onCancel={() => setRotatingCred(null)}
         destroyOnHidden
       >
         <Form form={rotateForm} layout="vertical">
+          {rotatingCred &&
+            endpointMap.get(rotatingCred.endpoint_id)?.version !==
+              rotatingCred.endpoint_version && (
+              <Alert
+                type="warning"
+                showIcon
+                title={`确认将新密钥绑定到 ${endpointMap.get(rotatingCred.endpoint_id)?.host ?? '当前端点'}（版本 ${endpointMap.get(rotatingCred.endpoint_id)?.version ?? '未知'}）`}
+              />
+            )}
           <Form.Item
             name="api_key"
             label="新 API Key"
+            preserve={false}
             rules={[{ required: true, message: '请输入新的 API Key' }]}
           >
             <Input.Password placeholder="输入新密钥" autoComplete="new-password" />
@@ -648,7 +721,44 @@ export default function ModelsPage() {
           <Form.Item name="verify" valuePropName="checked">
             <Checkbox>轮换前验证新密钥有效性</Checkbox>
           </Form.Item>
+          <Form.Item name="model_id" label="测试模型（可选）">
+            <Input maxLength={200} placeholder="留空使用适配器默认测试模型" />
+          </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        open={testingId !== null}
+        title="验证模型凭据"
+        okText="执行验证"
+        cancelText="取消"
+        confirmLoading={verifyCredMutation.isPending}
+        onOk={async () => {
+          if (testingId === null) return;
+          try {
+            await verifyCredMutation.mutateAsync({
+              id: testingId,
+              model_id: testModel.trim() || undefined,
+            });
+            setTestingId(null);
+          } catch {
+            // 验证失败由 mutation 显示，保留表单供修改。
+          }
+        }}
+        onCancel={() => setTestingId(null)}
+      >
+        <Space direction="vertical">
+          <Typography.Text>
+            会向批准端点发送一条合成样例。可指定企业端点实际支持的模型。
+          </Typography.Text>
+          <Input
+            aria-label="测试模型"
+            maxLength={200}
+            value={testModel}
+            onChange={(event) => setTestModel(event.target.value)}
+            placeholder="留空使用适配器默认测试模型"
+          />
+        </Space>
       </Modal>
 
       <ConfirmDangerModal

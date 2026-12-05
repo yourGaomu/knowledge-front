@@ -49,7 +49,7 @@ export interface SpaceEndpointView {
 
 export interface EgressPolicy {
   external_enabled: boolean;
-  grants: Array<{ endpoint_id: ID; capabilities: ModelCapability[] }>;
+  grants: Array<{ endpoint_id: ID; endpoint_version?: number; capabilities: ModelCapability[] }>;
   updated_by?: UserRef | null;
   updated_at?: ISODateTime | null;
 }
@@ -64,10 +64,22 @@ export interface CredentialVerifyResult {
   checked_at: ISODateTime;
 }
 
+export interface CredentialProbeOptions {
+  model_id?: string;
+  capability?: ModelCapability;
+}
+
+export interface CredentialKeyInput extends CredentialProbeOptions {
+  api_key: string;
+  verify?: boolean;
+  endpoint_version?: number;
+}
+
 export interface Credential {
   id: ID;
   owner: 'space' | 'platform_shared';
   endpoint_id: ID;
+  endpoint_version?: number;
   endpoint_name: string;
   name: string;
   masked_key: string;
